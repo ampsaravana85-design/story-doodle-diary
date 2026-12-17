@@ -14,6 +14,11 @@ directory = "./public"
 [ai]
 binding = "AI"
 
+# Keeps the Worker's logs (Workers & Pages -> story-doodle-diary -> Logs),
+# where each AI fallback is written: which model failed and why.
+[observability]
+enabled = true
+
 # One Durable Object per room code: it holds the two players and their story.
 [[durable_objects.bindings]]
 name = "ROOMS"
