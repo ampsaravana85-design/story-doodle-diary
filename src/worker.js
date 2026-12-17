@@ -71,23 +71,35 @@ function cleanGame(g, seat) {
 //  |--------------------------------|-----------------|----------------|-----------------------|---------|-------------|
 //  | mistral-small-3.1-24b-instruct | 24B             | guided_json    | 0.351 / 0.555         | ★★★★★   | ★★★★        |
 //  | llama-3.3-70b-instruct-fp8-fast| 70B             | response_format| 0.293 / 2.253         | ★★★★★   | ★★★★        |
-//  | gemma-4-26b-a4b-it             | 26B (4B active) | (prompt only)  | 0.100 / 0.300         | ★★★★    | ★★★★★       |
-//  | gpt-oss-20b                    | 20B, reasoning  | response_format| 0.200 / 0.300         | ★★★★    | ★★          |
+//  | gpt-oss-20b                    | 20B, reasoning  | response_format| 0.200 / 0.300         | ★★★★    | ★★★         |
 //  | granite-4.0-h-micro            | small           | response_format| 0.017 / 0.112         | ★★★     | ★★★         |
-//  | qwen3-30b-a3b-fp8              | 30B (3B active) | (prompt only)  | 0.051 / 0.335         | ★★★     | ★★★         |
 //  | llama-3.2-3b-instruct          | 3B              | (prompt only)  | 0.051 / 0.335         | ★★      | ★★          |
 //  Stars are my judgement for this app, not Cloudflare's ratings: Cloudflare publishes no
 //  quality scores. Prices are from Cloudflare's pricing page; on the free plan they only
 //  show how fast each model uses up the 10,000 daily neurons.
 //
-//  Rough use per story: 10 Paatti lines + 1 check + 1 comic + word swaps ≈ 300 neurons,
-//  so the free allowance covers about 30 full stories a day.
+//  Taken off the lists on 17 Dec 2026 (after a test on the live site):
+//   • gemma-4-26b-a4b-it: gave an empty reply after ~4.5 s every time, so each Paatti line
+//     waited for it to fail. It is still in MODEL_INFO; put it back on a list only if the
+//     health page shows it green.
+//   • qwen3-30b-a3b-fp8: retired by Cloudflare on 2026-11-20 (error 5028).
+//
+//  Use per story (measured 17 Dec 2026, 10 Paatti lines + check + comic + word swap):
+//  about 9,100 tokens ≈ 310 neurons before the shorter Paatti prompt, about 7,100 tokens
+//  ≈ 250 neurons after it, so the free allowance covers roughly 40 stories a day.
+//  Exact numbers: see "TOKEN COUNTS" below.
+//
+//  TOKEN COUNTS
+//   Every AI request writes one line to the Logs, for example
+//     [paatti] tokens line: in 412, out 38 (mistral-small-3.1-24b-instruct)
+//   Tokens of models that failed or were skipped are counted too ("wasted"). The reply to
+//   the page also carries "usage": { in, out, wasted_in, wasted_out }.
 //
 //  HOW TO CHANGE THE MODELS (two ways)
 //   1. No code: in the Cloudflare dashboard open Workers & Pages → story-doodle-diary →
 //      Settings → Variables and Secrets → Add, type "Text", and give a comma-separated
 //      list of model IDs. Names: MODELS_LINE, MODELS_CHECK, MODELS_BOARD, MODELS_WORDS.
-//      Example: MODELS_LINE = @cf/google/gemma-4-26b-a4b-it,@cf/ibm-granite/granite-4.0-h-micro
+//      Example: MODELS_LINE = @cf/ibm-granite/granite-4.0-h-micro,@cf/mistralai/mistral-small-3.1-24b-instruct
 //      Press Deploy. This list replaces the one below for that job.
 //   2. In this file: change the order in CHAINS below, then commit on GitHub.
 //   A model not in MODEL_INFO still works: it is just asked without JSON mode.
@@ -110,10 +122,13 @@ function cleanGame(g, seat) {
 //     used up. Paatti uses her notebook until 00:00 UTC. To get more, move the account
 //     to Workers Paid ($5 a month, then $0.011 per 1,000 neurons) or put cheaper models first.
 //   • Answers are slow (the page waits 25 s for a line, 50 s for the check and comic):
-//     put a faster model first. gemma-4 and granite are the quickest.
+//     put a faster model first. mistral-small and granite are the quickest (about 1 s).
+//     Check the health page: a red model at the top of a list makes every request wait.
 //   • Paatti's lines ignore what the child wrote: the line check below already
 //     skips a reply that shares no word or name with the child's last two lines.
-//     If it still happens, put gemma-4-26b or mistral-small first in MODELS_LINE.
+//     If it still happens, put mistral-small or llama-3.3-70b first in MODELS_LINE.
+//   • The day's neurons run out too early: look at the token lines in the Logs. Large
+//     "wasted" numbers mean a model near the top of a list keeps failing: move it down.
 //   • The writing check flags things that are not mistakes: put mistral-small or
 //     llama-3.3-70b first in MODELS_CHECK (never a 3B model), and keep temperature 0.1.
 //   • The writing check misses mistakes: the page's own rules still catch the common
@@ -133,20 +148,19 @@ const MODEL_INFO = {
   "@cf/google/gemma-4-26b-a4b-it": { json: null },
   "@cf/openai/gpt-oss-20b": { json: "response_format", reasoning: true },
   "@cf/ibm-granite/granite-4.0-h-micro": { json: "response_format" },
-  "@cf/qwen/qwen3-30b-a3b-fp8": { json: null },
   "@cf/meta/llama-3.2-3b-instruct": { json: null },
 };
 
 // The ranked lists. First = tried first.
 const CHAINS = {
-  // Paatti's next line: short, creative, must follow the child. Quick and cheap first.
-  line: ["@cf/google/gemma-4-26b-a4b-it", "@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/ibm-granite/granite-4.0-h-micro", "@cf/qwen/qwen3-30b-a3b-fp8", "@cf/meta/llama-3.2-3b-instruct"],
+  // Paatti's next line: short, creative, must follow the child. Quick and good first.
+  line: ["@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/ibm-granite/granite-4.0-h-micro", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/openai/gpt-oss-20b", "@cf/meta/llama-3.2-3b-instruct"],
   // The writing check: careful, exact, strict JSON. Strongest first.
-  check: ["@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/google/gemma-4-26b-a4b-it", "@cf/openai/gpt-oss-20b", "@cf/ibm-granite/granite-4.0-h-micro"],
+  check: ["@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/openai/gpt-oss-20b", "@cf/ibm-granite/granite-4.0-h-micro"],
   // The comic: a long JSON answer that follows the story.
-  board: ["@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/google/gemma-4-26b-a4b-it", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/ibm-granite/granite-4.0-h-micro"],
+  board: ["@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/ibm-granite/granite-4.0-h-micro"],
   // Word swaps: other words for key words in the story.
-  words: ["@cf/google/gemma-4-26b-a4b-it", "@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/ibm-granite/granite-4.0-h-micro", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"],
+  words: ["@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/ibm-granite/granite-4.0-h-micro", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"],
 };
 
 const AI_TASKS = {
@@ -304,11 +318,28 @@ function withTimeout(promise, seconds) {
 const TIRED = /4006|daily free|free allocation|neurons/i;
 const short = m => m.split("/").pop();
 
+// Tokens one model call used, from the reply's "usage" (Workers AI reports it for its text
+// models). If a model leaves it out, it is estimated at 4 characters per token.
+function tokensOf(out, input) {
+  const u = out && typeof out === "object" && out.usage;
+  const tin = u && (u.prompt_tokens ?? u.input_tokens), tout = u && (u.completion_tokens ?? u.output_tokens);
+  if (Number.isFinite(tin) && Number.isFinite(tout)) return { in: tin, out: tout, est: false };
+  const reply = replyText(out);
+  return { in: Math.round(input.messages.reduce((s, m) => s + m.content.length, 0) / 4), out: Math.round((typeof reply === "string" ? reply : JSON.stringify(reply || "")).length / 4), est: true };
+}
+
 async function runAI(env, task, prompt) {
   const cfg = AI_TASKS[task];
   const started = Date.now();
   const tried = [];
+  const usage = { in: 0, out: 0, wasted_in: 0, wasted_out: 0 };
+  let estimated = false;
+  const count = (t, used) => { estimated = estimated || t.est; if (used) { usage.in += t.in; usage.out += t.out; } else { usage.wasted_in += t.in; usage.wasted_out += t.out; } };
+  const logUsage = model => console.log(`[paatti] tokens ${task}: in ${usage.in}, out ${usage.out}` +
+    (usage.wasted_in || usage.wasted_out ? `, wasted in ${usage.wasted_in}, out ${usage.wasted_out}` : "") +
+    ` (${model ? short(model) : "no model"}${estimated ? ", estimated" : ""})`);
   let fallback = null;   // the best "weak" answer, used if no model gives a good one
+  let fallbackTokens = null;
   for (const model of chainFor(env, task)) {
     const left = cfg.total - (Date.now() - started) / 1000;
     if (left < 3) { tried.push(short(model) + ": skipped, out of time"); break; }
@@ -316,13 +347,27 @@ async function runAI(env, task, prompt) {
     // with JSON mode first; if the model rejects JSON mode, once more without it
     for (const withSchema of hasSchema ? [true, false] : [false]) {
       try {
-        const out = await withTimeout(env.AI.run(model, aiInput(model, task, prompt, withSchema)), Math.min(cfg.perModel, left));
+        const input = aiInput(model, task, prompt, withSchema);
+        const out = await withTimeout(env.AI.run(model, input), Math.min(cfg.perModel, left));
+        const t = tokensOf(out, input);
         const data = findJSON(replyText(out));
-        if (!data) { tried.push(short(model) + ": reply was not JSON"); continue; }
-        if (task !== "check" && UNSAFE.test(JSON.stringify(data))) { tried.push(short(model) + ": unsuitable words"); break; }
+        if (!data) { count(t, false); tried.push(short(model) + ": reply was not JSON"); continue; }
+        if (task !== "check" && UNSAFE.test(JSON.stringify(data))) { count(t, false); tried.push(short(model) + ": unsuitable words"); break; }
         const q = QUALITY[task](data, prompt);
-        if (q.ok) { if (tried.length) console.log(`[paatti] ${task}: used ${short(model)} after`, tried); return { data: q.data, model }; }
-        if (q.weak) { tried.push(short(model) + ": weak, " + q.weak); if (!fallback) fallback = { data: q.data, model }; break; }
+        if (q.ok) {
+          count(t, true);
+          if (fallbackTokens) count(fallbackTokens, false);   // the weak answer kept aside was not used
+          if (tried.length) console.log(`[paatti] ${task}: used ${short(model)} after`, tried);
+          logUsage(model);
+          return { data: q.data, model, usage };
+        }
+        if (q.weak) {
+          tried.push(short(model) + ": weak, " + q.weak);
+          // the first weak answer is kept; its tokens count as used only if it is the one sent
+          if (!fallback) { fallback = { data: q.data, model }; fallbackTokens = t; } else count(t, false);
+          break;
+        }
+        count(t, false);
         tried.push(short(model) + ": " + q.bad);
         break;
       } catch (e) {
@@ -336,8 +381,9 @@ async function runAI(env, task, prompt) {
     }
   }
   console.log(`[paatti] ${task}: ${fallback ? "used a weak answer from " + short(fallback.model) : "every model failed"}`, tried);
-  if (fallback) return { ...fallback, why: tried };
-  return { error: "ai failed", why: tried };
+  if (fallback) { count(fallbackTokens, true); logUsage(fallback.model); return { ...fallback, usage, why: tried }; }
+  logUsage(null);
+  return { error: "ai failed", why: tried, usage };
 }
 
 async function paatti(request, env) {
@@ -354,8 +400,8 @@ async function paatti(request, env) {
   if (!AI_TASKS[task] || !prompt || prompt.length > 12000) return json({ error: "bad request" }, 400);
   const r = await runAI(env, task, prompt);
   if (r.tired) return json({ error: "tired", why: r.why }, 429);
-  if (!r.data) return json({ error: r.error, why: r.why }, 502);
-  return json({ data: r.data, model: r.model, why: r.why });
+  if (!r.data) return json({ error: r.error, why: r.why, usage: r.usage }, 502);
+  return json({ data: r.data, model: r.model, usage: r.usage, why: r.why });
 }
 
 // ---------- /api/paatti/health: one tiny test per model, so you can see which ones work ----------
