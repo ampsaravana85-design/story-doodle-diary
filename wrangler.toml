@@ -1,0 +1,20 @@
+# Cloudflare settings for Story doodle diary.
+# Cloudflare reads this file when it builds the project from GitHub.
+
+name = "story-doodle-diary"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+
+# The page itself (public/index.html) is served as a static file.
+[assets]
+directory = "./public"
+
+# One Durable Object per room code: it holds the two players and their story.
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "StoryRoom"
+
+# "new_sqlite_classes" is the Durable Object type included in the free plan.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["StoryRoom"]
