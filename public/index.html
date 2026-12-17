@@ -307,6 +307,7 @@ mark.bad{background:transparent;color:inherit;text-decoration:underline wavy var
 .codeRow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 #codeIn{width:8.5em;text-transform:uppercase;letter-spacing:.15em;font-size:22px;font-family:ui-monospace,Consolas,monospace;background:var(--paper);border:2.5px solid var(--ink);border-radius:12px;min-height:44px;padding:0 10px}
 #roomMsg:empty{display:none}
+#here b{font-family:ui-monospace,Consolas,monospace;letter-spacing:.12em;font-size:18px}
 @media (max-width:1150px){
  #app{height:auto;display:block}html,body{height:auto}
  main{grid-template-columns:240px minmax(0,1fr)}
@@ -379,6 +380,49 @@ mark.bad{background:transparent;color:inherit;text-decoration:underline wavy var
  claude-header p{display:none}
  #book{height:calc(100dvh - 72px);min-height:460px}
 }
+/* ---------- a simpler page for children (these rules come after every other layout rule) ---------- */
+/* no Characters and Places lists: the child names the characters instead */
+#left{display:none}
+/* the notebook uses the whole width until there is a comic; then the comic slides in beside it */
+main{grid-template-columns:minmax(0,1fr);width:100%;max-width:1100px;margin:0 auto}
+main.comic{grid-template-columns:minmax(0,1fr) 400px;max-width:1500px}
+#right{animation:slidein .55s cubic-bezier(.3,1.4,.5,1) both}
+@keyframes slidein{from{opacity:0;transform:translateX(60px)}to{opacity:1;transform:none}}
+#words{position:absolute;top:60px;left:12px;right:12px;max-width:520px;margin:0 auto;max-height:calc(100% - 72px)}
+/* the big first choice */
+#chooser{flex:1;overflow:auto;padding:20px 22px 28px;background:var(--paper);text-align:center;display:flex;flex-direction:column;justify-content:safe center}
+#chooser .picks{width:100%}
+#chooser h2{font-size:clamp(28px,3.6vw,42px);line-height:1.2;margin:4px 0 18px}
+#chooser .picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:20px;max-width:760px;margin:0 auto}
+.pick{display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 16px 20px;border-radius:20px 14px 22px 16px;background:var(--paper);font-size:18px;line-height:1.3;min-height:0;white-space:normal}
+.pick:nth-child(2){background:light-dark(#eaf6ff,#1f2a3a)}
+.pick:first-child{background:light-dark(#fff4e0,#3a2e20)}
+.pick .pic{display:flex;justify-content:center;align-items:flex-end;height:140px}
+.pick .pic svg{width:120px;height:140px;transition:transform .2s}
+.pick:hover .pic svg{transform:rotate(-4deg) scale(1.06)}
+#picFriend svg{width:100px;height:100px}
+.pick b{font-family:"Gochi Hand",cursive;font-size:34px;font-weight:400;line-height:1.1}
+#tabs button span[aria-hidden]{font-size:20px}
+/* who is in the story */
+#titleRow.withCast #title{flex-basis:100%}
+#castIn{flex:1 1 260px;font-size:19px}
+/* two big buttons, the rest under "More" */
+#bar{position:relative}
+#bar button.big{font-size:20px;min-height:50px;padding:4px 20px}
+#moreMenu{position:absolute;right:12px;bottom:calc(100% + 8px);z-index:7;display:grid;gap:8px;min-width:200px;padding:10px;background:var(--paper);border:3px solid var(--ink);border-radius:14px;box-shadow:5px 5px 0 var(--ink);animation:pop .3s both}
+#moreMenu button{width:100%;text-align:left;font-size:18px;min-height:42px}
+#sure{flex-basis:100%;order:5}
+@media (min-width:1151px) and (max-width:1500px){main.comic{grid-template-columns:minmax(0,1fr) 340px}}
+@media (max-width:1150px){main,main.comic{grid-template-columns:minmax(0,1fr)} #right{animation-name:slideup}}
+@keyframes slideup{from{opacity:0;transform:translateY(60px)}to{opacity:1;transform:none}}
+@media (min-width:721px) and (max-height:860px){#bar button.big{font-size:18px;min-height:42px;padding:2px 16px} #chooser{padding-top:10px} #chooser h2{margin-bottom:10px} .pick .pic{height:110px} .pick .pic svg{height:110px;width:100px} #picFriend svg{width:84px;height:84px}}
+@media (max-width:720px){
+ #words{position:fixed;top:auto;bottom:10px;left:10px;right:10px;max-height:75dvh}
+ /* row 1: the line count and "More"; row 2: the two big buttons */
+ #count{flex:1 1 60%;order:0} #moreBtn{order:1} #sure{order:2}
+ #bar button.big{flex:1 1 40%;font-size:18px;padding:2px 10px;order:3}
+ #chooser{padding:12px 12px 20px} #chooser .picks{gap:12px} .pick{padding:10px 14px 14px} .pick .pic{height:90px} .pick .pic svg{height:90px;width:78px} #picFriend svg{width:68px;height:68px} .pick b{font-size:28px}
+}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -390,6 +434,7 @@ mark.bad{background:transparent;color:inherit;text-decoration:underline wavy var
  <div id="live">
   <input id="hNick" maxlength="16" placeholder="Your name" aria-label="Your name" autocomplete="off">
   <span id="here"><span>Not in a room</span></span>
+  <button class="small" id="leaveBtn" hidden>Leave room</button>
  </div>
 </claude-header>
 <main>
@@ -402,14 +447,21 @@ mark.bad{background:transparent;color:inherit;text-decoration:underline wavy var
   <h2>Places</h2>
   <p class="hint">Tap a place to use it.</p>
   <div class="grid" id="places"></div>
-  <div id="words" role="dialog" aria-labelledby="wordsH" hidden></div>
   <form class="add" id="addPlace" hidden><input id="newPlace" maxlength="22" placeholder="Add a place for everyone" aria-label="New place name, shared with everyone"><button class="small">Add</button></form>
  </aside>
 
  <section class="pane" id="book">
-  <div id="tabs" role="tablist" aria-label="Notebook pages">
-   <button role="tab" id="tabMine" aria-selected="true">My story</button>
-   <button role="tab" id="tabLive" aria-selected="false">Live story <span id="liveTag"></span></button>
+  <div id="words" role="dialog" aria-labelledby="wordsH" hidden></div>
+  <div id="tabs" role="tablist" aria-label="Who you are writing with">
+   <button role="tab" id="tabMine" aria-selected="true"><span aria-hidden="true">👵</span> With Paatti</button>
+   <button role="tab" id="tabLive" aria-selected="false"><span aria-hidden="true">🧒</span> With a friend <span id="liveTag"></span></button>
+  </div>
+  <div id="chooser" hidden>
+   <h2>Who are you writing with today?</h2>
+   <div class="picks">
+    <button class="pick" id="pickNana"><span class="pic" id="picNana"></span><b>Paatti</b><span>Take turns with Paatti, the story grandma</span></button>
+    <button class="pick" id="pickFriend"><span class="pic" id="picFriend"></span><b>A friend</b><span>Write together, each on your own screen</span></button>
+   </div>
   </div>
   <div id="nana">
    <svg id="wsvg" viewBox="0 0 120 140" aria-label="Paatti, the story grandma">
@@ -450,20 +502,14 @@ mark.bad{background:transparent;color:inherit;text-decoration:underline wavy var
     </g>
     <g class="spark" fill="#ffd23f" stroke="currentColor" stroke-width="1"><path d="M110 50l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M80 96l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z"/><path d="M118 100l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z"/></g>
    </svg>
-   <div id="bub" aria-live="polite"><b>Paatti:</b> <span id="say">Hello, little writer! Give your story a title, and I'll write the very first line.</span></div>
+   <div id="bub" aria-live="polite"><b>Paatti:</b> <span id="say">Hello, little writer! Give your story a title and tell me who is in it. Then I'll write the very first line!</span></div>
   </div>
 
   <div id="paper">
-   <div id="modeRow">
-    <span>Write with:</span>
-    <button id="mNana" aria-pressed="true">Paatti</button>
-    <button id="mDuo" aria-pressed="false">A friend</button>
-   </div>
-
    <div id="duoSetup" hidden>
     <div class="opt" id="optOnline">
      <h3>Write live with a friend</h3>
-     <p>Your friend writes on their own phone, tablet or computer. Your story on "My story" stays safe.</p>
+     <p>Your friend writes on their own phone, tablet or computer. Your story with Paatti stays safe.</p>
      <label>Your name <input id="nick" maxlength="16" placeholder="Type your name" autocomplete="off"></label>
      <p><button class="go" id="createBtn">Make a room</button></p>
      <p>Or type your friend's room code:</p>
@@ -471,18 +517,12 @@ mark.bad{background:transparent;color:inherit;text-decoration:underline wavy var
      <p id="roomMsg"></p>
      <div id="lookers" hidden></div>
     </div>
-    <div class="opt" id="optLocal">
-     <h3>On this device</h3>
-     <p>Sit side by side and pass the device after each line.</p>
-     <label>Player 1 <input id="p1" maxlength="16" placeholder="First writer" autocomplete="off"></label>
-     <label>Player 2 <input id="p2" maxlength="16" placeholder="Second writer" autocomplete="off"></label>
-     <p><button class="go" id="localBtn">Start taking turns</button></p>
-    </div>
    </div>
 
-   <div id="codeBar" hidden><span>Room code</span> <b id="codeTxt"></b> <span class="hint">Tell it to your friend</span> <button class="small" id="leaveBtn">Leave room</button></div>
+   <div id="codeBar" hidden><span>Room code</span> <b id="codeTxt"></b> <span class="hint">Tell it to your friend. It moves to the top once they join.</span></div>
    <div id="titleRow">
     <input id="title" maxlength="60" placeholder="Write your story's title here…" aria-label="Story title">
+    <input id="castIn" maxlength="80" placeholder="Who is in your story? (like Asha and a dog called Biscuit)" aria-label="Who is in your story? You can leave this empty.">
     <button class="go" id="startBtn">Start my story</button>
    </div>
    <h2 id="titleShow" hidden></h2>
@@ -500,17 +540,20 @@ mark.bad{background:transparent;color:inherit;text-decoration:underline wavy var
 
   <div id="bar">
    <span id="count">Two pages to fill</span>
-   <button class="small" id="undoBtn">Undo my line</button>
-   <button class="small" id="copyBtn">Copy story</button>
-   <button class="small" id="newBtn">New story</button>
    <span id="sure" hidden>Start over? <button class="small" id="yesNew">Yes, clear it</button><button class="small" id="noNew">Keep writing</button></span>
-   <button class="small" id="checkBtn">Check my writing</button>
-   <button class="go" id="doneBtn">Make my comic</button>
-   <button class="small" id="lockBtn" aria-expanded="false">Grown-ups</button>
+   <button class="big" id="checkBtn">Check my writing</button>
+   <button class="go big" id="doneBtn">Make my comic</button>
+   <button class="small" id="moreBtn" aria-expanded="false" aria-controls="moreMenu">More ▾</button>
+   <div id="moreMenu" role="menu" hidden>
+    <button class="small" id="undoBtn" role="menuitem">Undo my line</button>
+    <button class="small" id="copyBtn" role="menuitem">Copy story</button>
+    <button class="small" id="newBtn" role="menuitem">New story</button>
+    <button class="small" id="lockBtn" role="menuitem" aria-expanded="false">Auto-correct</button>
+   </div>
   </div>
   <div id="grown" hidden>
    <div id="gLocked">
-    <label for="pin">Grown-up password</label>
+    <label for="pin">Auto-correct is for grown-ups. Password</label>
     <input id="pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off">
     <button class="small" id="unlockBtn">Unlock</button>
     <span id="pinMsg" role="alert"></span>
@@ -550,11 +593,11 @@ const DEF_CHARS = [
  {name:'Ms. Rao',hair:'bun',color:'#8b5cf6',glasses:true}
 ];
 const DEF_PLACES = ['Home','School','Classroom','Playground','School playground','Park'];
-/* Two notebook pages: "mine" (Paatti or same-device friend) and "live" (friend on another device).
+/* Two notebook pages: "mine" (with Paatti) and "live" (with a friend on another device).
    S.mode, S.lines and the other story fields read and write the page that is showing. */
-const PAGE_KEYS = ['mode','duo','begun','title','lines','board','check','t','words'];
-/* t = when the story was started; stories are deleted 24 hours after that */
-const freshPage = mode => ({mode, duo:null, begun:false, title:'', lines:[], board:null, check:null, t:0, words:null});
+const PAGE_KEYS = ['mode','duo','begun','title','lines','board','check','t','words','cast'];
+/* t = when the story was started; stories are deleted 24 hours after that. cast = who the child said is in the story */
+const freshPage = mode => ({mode, duo:null, begun:false, title:'', lines:[], board:null, check:null, t:0, words:null, cast:''});
 const KEEP_MS = 24 * 60 * 60 * 1000;
 function withPages(o){
  for (const k of PAGE_KEYS) Object.defineProperty(o, k, {get(){ return this.pages[this.active][k]; }, set(v){ this.pages[this.active][k] = v; }, enumerable:false, configurable:true});
@@ -857,7 +900,7 @@ function expireOld(){
  for (const k of ['mine', 'live']) {
   const p = S.pages[k];
   if (!p.t || Date.now() - p.t < KEEP_MS) continue;
-  if (k === 'live') { resetLive(); pending = null; } else S.pages.mine = freshPage(p.mode === 'duo' ? 'duo' : 'nana');
+  if (k === 'live') { resetLive(); pending = null; } else S.pages.mine = freshPage('nana');
   gone.push(k);
  }
  return gone;
@@ -884,6 +927,8 @@ function load(d){
  }
  const m = S.pages.mine;
  if (m.duo && m.duo.kind === 'online') { S.pages.live = Object.assign(freshPage('duo'), m); S.pages.mine = freshPage('nana'); }
+ // two writers on one device is no longer offered: a story like that is cleared, and the page is Paatti's again
+ else if (m.mode !== 'nana') S.pages.mine = freshPage('nana');
  const lv = S.pages.live;
  lv.mode = 'duo';
  if (lv.duo && lv.duo.kind !== 'online') lv.duo = null;
@@ -952,18 +997,25 @@ function renderTabs(){
  renderCodeBar();
 }
 function showPage(k){
- if (busy || (k !== 'mine' && k !== 'live') || S.active === k) return;
+ if (busy || (k !== 'mine' && k !== 'live') || (S.active === k && !choosing)) return;
+ choosing = false;
  $('kid').value = '';
  S.active = k;
  try { history.replaceState(null, '', k === 'live' ? '#live' : location.pathname + location.search); } catch(e){}
  save(); renderStory(); renderBoard(); pushPresence(); renderLookers(); movePen();
+ showPage.intro();
+}
+/* what Paatti says when a page opens */
+showPage.intro = function(){
+ const k = S.active;
+ if (k === 'mine' && !S.begun) $('title').focus();
  if (k === 'live') {
-  if (!S.duo) say(S.nick.trim() ? `Hello, ${cleanNick(S.nick)}! Make a room and tell your friend its code, or type your friend's code to join their room.` : "This is your live story page. Type your name, then make a room or join your friend's room.");
+  if (!S.duo) say(S.nick.trim() ? `Hello, ${cleanNick(S.nick)}! Make a room and tell your friend its code, or type your friend's code to join their room.` : "This is your page for writing with a friend. Type your name, then make a room or join your friend's room.");
   else if (!S.begun) say(S.duo.role === 'a' ? `${nameOf('a')}, write a title, then the first line.` : `Waiting for ${nameOf('a')} to write the title…`);
   else duoCheer();
   syncGame();
  } else {
-  if (!S.begun) say(S.mode === 'nana' ? "Give your story a title, and I'll write the very first line." : askName());
+  if (!S.begun) say(GREET);
   else if (S.mode === 'nana') say(isDone() ? 'Both pages are full! Press the comic button.' : "Welcome back! It's your turn to write the next line.");
   else duoCheer();
  }
@@ -973,13 +1025,14 @@ function renderStory(){
  const live = S.active === 'live';
  const setup = S.mode === 'duo' && !S.duo;
  const waitTitle = online() && S.duo.role === 'b' && !S.begun;
- $('mNana').setAttribute('aria-pressed', S.mode === 'nana');
- $('mDuo').setAttribute('aria-pressed', S.mode === 'duo');
- $('modeRow').hidden = S.begun || live;
+ renderChooser();
  $('duoSetup').hidden = !setup;
- $('optOnline').hidden = !live; $('optLocal').hidden = live;
  renderTabs();
  $('titleRow').hidden = S.begun || setup || waitTitle;
+ // with Paatti the child can say who is in the story
+ $('castIn').hidden = S.mode !== 'nana';
+ $('titleRow').classList.toggle('withCast', S.mode === 'nana');
+ if (!S.begun) $('castIn').value = S.cast || '';
  $('startBtn').textContent = S.mode === 'nana' ? 'Start my story' : 'Start our story';
  $('titleShow').hidden = !(S.begun || waitTitle);
  $('titleShow').classList.toggle('wait', !S.begun);
@@ -1062,7 +1115,15 @@ async function typeLine(text, by){
 }
 
 /* ---------- Claude ---------- */
-const castList = () => S.chars.map(c => c.name).join(', ');
+/* who the child said is in the story ("Asha and a dog called Biscuit"), then the built-in names */
+/* "Asha and a dog called Biscuit" gives Asha and Biscuit: the last capitalised name in each part, else a short part as it is */
+const castNames = () => String(S.cast || '').split(/\s*(?:,|;|&|\band\b|\bwith\b)\s*/i).map(p => {
+ p = p.trim(); const caps = p.match(/\b[A-Z][\w'-]*(?:\s+[A-Z][\w'-]*)*/g);
+ return caps ? caps[caps.length - 1] : (p.split(/\s+/).length <= 3 ? p : '');
+}).filter(Boolean).slice(0, 6);
+const castPeople = () => [...new Set([...castNames(), ...S.chars.map(c => c.name)])];
+const castList = () => castPeople().join(', ');
+const storyCast = () => S.cast ? `${S.cast} (the child chose these: make them the main characters)` : `${S.chars.map(c => c.name).join(', ')} (or make up names that fit the title)`;
 const placeList = () => S.places.map(p => p.name).join(', ');
 function storyText(){ return S.lines.map((l,i) => `${i+1}. (${l.by === 'ai' ? 'Paatti' : 'Child'}) ${l.text}`).join('\n'); }
 const KEEP_LINES = 6;   // latest lines sent to Paatti's AI; line 1 (the story's start) is always sent too
@@ -1070,13 +1131,12 @@ function linePrompt(n){
  const tag = (l, i) => `${i+1}. (${l.by === 'ai' ? 'Paatti' : 'Child'}) ${l.text}`;
  const all = S.lines.map(tag), cut = all.length > KEEP_LINES + 1;
  const story = !all.length ? '(nothing yet)' : cut ? [all[0], '…', ...all.slice(-KEEP_LINES)].join('\n') : all.join('\n');
- const job = n === 1 ? 'Start the story: bring a picked character to a place with a small fun problem that fits the title.'
+ const job = n === 1 ? 'Start the story: bring the main characters to a place with a small fun problem that fits the title.'
   : n >= MAX - 3 ? "Follow on from the child's last line and start wrapping up, so the child can write a happy ending."
   : "Follow on from the child's last line and build on what they wrote. Leave something open for the child.";
  return `You are Paatti, a warm, funny South Indian grandma. You and a child aged 8 to 12 write a story together, one line each, ${MAX} lines in all.
 Story title: "${S.title}"
-Characters: ${castList()}${n === 1 ? `\nPlaces: ${placeList()}` : ''}
-The child picked: ${S.picked.join(', ') || 'none'}
+Characters: ${storyCast()}${n === 1 ? `\nPlaces: ${placeList()}` : ''}
 
 Story${cut ? ' (start and latest lines)' : ''}:
 ${story}
@@ -1281,7 +1341,7 @@ const SP_THEMES = [
 const NAME_SKIP = new Set(['I','The','A','An','And','But','Then','When','Suddenly','After','Before','One','It','They','We','He','She','You','My','Our','Their','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday','Mr','Mrs','Ms','Miss','Dr','Everyone','Nobody','Somebody','Just','So','Because','At','In','On','Once','There','This','That','What','Where','Why','How','Oh','Wow','Yes','No','Please','Grandma','Paatti','OK','Okay']);
 function namesIn(text){
  const found = [];
- for (const c of S.chars) if (new RegExp('\\b' + reEsc(c.name) + '\\b', 'i').test(text)) found.push(c.name);
+ for (const c of castPeople()) if (new RegExp('\\b' + reEsc(c) + '\\b', 'i').test(text)) found.push(c);
  text.split(/\s+/).forEach((w, i) => { const m = w.match(/^["'(]*([A-Z][a-z]{2,})/); if (m && (i > 0 || found.length === 0) && !NAME_SKIP.has(m[1]) && !found.includes(m[1]) && !S.places.some(p => p.name === m[1])) found.push(m[1]); });
  return found;
 }
@@ -1296,14 +1356,17 @@ function spare(n){
  const kidLines = S.lines.filter(l => l.by !== 'ai');
  const last = kidLines.length ? kidLines[kidLines.length - 1].text : '';
  const recent = S.lines.slice(-4).map(l => l.text).join(' ');
+ // the child's own character names are names, not things: Biscuit the dog is not a biscuit
+ const noNames = s => castNames().reduce((t, nm) => t.replace(new RegExp('\\b' + reEsc(nm) + '\\b', 'gi'), ' '), s);
+ const tLast = noNames(last), tRecent = noNames(recent);
  // who: someone the child just wrote about, else someone in the story, else a picked or random character
  // most recent names first, and the child's names before Paatti's
  const inLast = namesIn(last);
  const inStory = [...new Set([...kidLines].reverse().flatMap(l => namesIn(l.text)).concat(namesIn(S.lines.map(l => l.text).join(' '))))];
- const picked = S.picked.filter(p => S.chars.some(c => c.name === p));
+ const picked = castNames();   // who the child said is in the story
  const rnd = a => a[Math.floor(Math.random() * a.length)];
- const who = inLast[0] || picked[0] || inStory[0] || rnd(S.chars.map(c => c.name)) || 'Siddharth';
- const pals = [...new Set(inLast.concat(inStory, picked, S.chars.map(c => c.name)))].filter(x => x !== who);
+ const who = inLast[0] || picked[0] || inStory[0] || rnd(castPeople()) || 'Siddharth';
+ const pals = [...new Set(inLast.concat(inStory, picked, castPeople()))].filter(x => x !== who);
  const pal = pals[0] || 'their best friend';
  // where: the last place named in the story, else a picked place
  let where = null;
@@ -1311,9 +1374,9 @@ function spare(n){
  // else a place in the title ("Lost in the Forest"), else a picked place, else any place
  const inTitle = S.places.find(p => new RegExp('\\b' + reEsc(p.name) + '\\b', 'i').test(S.title || '')) || (typeof placeFromText === 'function' ? placeFromText(S.title || '') : null);
  where = where || (inTitle && inTitle.name) || S.places.find(p => isPicked(p.name))?.name || rnd(S.places.map(p => p.name)) || 'Home';
- const animal = (last.match(SP_THEMES[0][1]) || recent.match(SP_THEMES[0][1]) || [])[0];
- const food = (last.match(SP_THEMES[1][1]) || recent.match(SP_THEMES[1][1]) || [])[0];
- const ride = (last.match(SP_THEMES[9][1]) || recent.match(SP_THEMES[9][1]) || [])[0];
+ const animal = (tLast.match(SP_THEMES[0][1]) || tRecent.match(SP_THEMES[0][1]) || [])[0];
+ const food = (tLast.match(SP_THEMES[1][1]) || tRecent.match(SP_THEMES[1][1]) || [])[0];
+ const ride = (tLast.match(SP_THEMES[9][1]) || tRecent.match(SP_THEMES[9][1]) || [])[0];
  const one = w => w.toLowerCase().replace(/ies$/, 'y').replace(/(ch|sh|x)es$/, '$1').replace(/([^s])s$/, '$1');
  const fill = s => s.replace(/\{who\}/g, who).replace(/\{pal\}/g, pal).replace(/\{at\}/g, placeAt(where))
   .replace(/\{title\}/g, S.title || 'our story').replace(/\{animal\}/g, one(animal || 'puppy'))
@@ -1327,8 +1390,8 @@ function spare(n){
  else if (n >= MAX - 3) cands = pool('w', SP_WRAP);
  else {
   // themes in the child's last line count most, then the last few lines
-  const themes = SP_THEMES.filter(([, re]) => re.test(last)).map(([k]) => k);
-  const later = SP_THEMES.filter(([k, re]) => !themes.includes(k) && re.test(recent)).map(([k]) => k);
+  const themes = SP_THEMES.filter(([, re]) => re.test(tLast)).map(([k]) => k);
+  const later = SP_THEMES.filter(([k, re]) => !themes.includes(k) && re.test(tRecent)).map(([k]) => k);
   for (const k of themes.concat(later)) { cands = pool(k, SP_MID[k]); if (cands.length) break; }
   if (!cands.length || Math.random() < 0.25) cands = cands.concat(pool('g', SP_MID.general));
  }
@@ -1350,8 +1413,8 @@ function spareBoard(){
  let lastPlace = S.places.find(p => isPicked(p.name))?.name || 'other';
  return {panels: chunks.map((ch, i) => {
   const txt = ch.map(l => l.text).join(' ');
-  let names = S.chars.filter(c => txt.toLowerCase().includes(c.name.toLowerCase().split(' ')[0])).map(c => c.name).slice(0,3);
-  if (!names.length) names = (S.chars.filter(c => isPicked(c.name)).map(c => c.name).slice(0,2));
+  let names = castPeople().filter(n => txt.toLowerCase().includes(n.toLowerCase().split(' ')[0])).slice(0,3);
+  if (!names.length) names = castNames().slice(0,2);
   if (!names.length) names = [S.chars[0]?.name || 'Siddharth'];
   const pl = S.places.find(p => txt.toLowerCase().includes(p.name.toLowerCase()));
   const pw = pl ? null : placeFromText(txt);
@@ -1399,6 +1462,7 @@ async function start(){
  const t = $('title').value.trim();
  if (t.length < 2) { say('Every great story needs a title first. What shall we call yours?'); $('title').focus(); return; }
  S.title = t.slice(0, 60); S.board = null; S.words = null; S.begun = true;
+ if (S.mode === 'nana') S.cast = $('castIn').value.trim().replace(/\s+/g, ' ').slice(0, 80);
  if (S.duo) S.duo.done = false;
  save(); renderStory(); renderBoard(); pushPresence();
  if (S.mode === 'nana') await nanaTurn();
@@ -1484,8 +1548,8 @@ function localIssues(text){
  if (first && !/^(i|i'm|i'll|i've|i'd)$/.test(first[1]) && !me) add('capital', first[1], cap1(first[1]), 'A sentence starts with a capital letter.', null, first[0].length - first[1].length);
  for (const m of t.matchAll(/[.!?]\s+["“']?([a-z][a-z']*)/g)) add('capital', m[1], cap1(m[1]), 'A new sentence starts with a capital letter.', null, m.index + m[0].length - m[1].length);
  for (const m of t.matchAll(/\bi('m|'ll|'ve|'d)?(?![\w'])/g)) add('capital', m[0], 'I' + (m[1] || ''), 'The word "I" is always a capital letter.');
- for (const c of S.chars) {
-  const nm = c.name; if (nm === nm.toLowerCase()) continue;
+ for (const nm of castPeople()) {
+  if (nm === nm.toLowerCase()) continue;
   for (const m of t.matchAll(new RegExp('\\b' + reEsc(nm) + '\\b', 'gi'))) if (m[0] !== nm && m[0] === m[0].toLowerCase()) add('capital', m[0], nm, 'Names start with a capital letter.');
  }
  // the same word twice
@@ -1494,7 +1558,7 @@ function localIssues(text){
  for (const m of t.matchAll(/[A-Za-z']+/g)) {
   const w = m[0].replace(/^'+|'+$/g, ''), lw = w.toLowerCase();
   if (!w || inGrammar(w)) continue;
-  if (MISSPELT[lw] && !S.chars.some(c => c.name.toLowerCase() === lw)) add('spelling', w, keepCase(w, MISSPELT[lw]), 'Check the spelling of this word.');
+  if (MISSPELT[lw] && !castPeople().some(n => n.toLowerCase() === lw)) add('spelling', w, keepCase(w, MISSPELT[lw]), 'Check the spelling of this word.');
   else if (PAST[lw]) add('grammar', w, keepCase(w, PAST[lw]), `This word has a special past form: "${PAST[lw]}".`);
   else if (APOS[lw]) add('punctuation', w, APOS[lw].startsWith('I') ? APOS[lw] : keepCase(w, APOS[lw]), 'This short word needs an apostrophe (\').');
  }
@@ -1545,7 +1609,7 @@ Reply with JSON only: {"lines": [{"n": 3, "issues": [{"wrong": "tomorow", "fix":
 }
 /* keep only AI findings that make sense for that line */
 function cleanAI(issues, text){
- const names = S.chars.map(c => c.name.toLowerCase()).concat(S.places.map(p => p.name.toLowerCase()));
+ const names = castPeople().map(n => n.toLowerCase()).concat(S.places.map(p => p.name.toLowerCase()));
  const kinds = {spelling:1, grammar:1, capital:1, punctuation:1};
  return (Array.isArray(issues) ? issues : []).map(i => {
   if (!i || typeof i !== 'object') return null;
@@ -1656,9 +1720,14 @@ function saveFix(n, v){
 
 /* ---------- storyboard ---------- */
 const authors = () => S.mode === 'nana' ? `${S.nick.trim() ? cleanNick(S.nick) : 'You'} & Paatti` : `${nameOf('a')} & ${nameOf('b')}`;
+let drawing = false; // the comic is being made
+/* the comic pane shows only once there is a comic, so the notebook can use the whole width */
+function showRight(on){ $('right').hidden = !on; document.querySelector('main').classList.toggle('comic', on); }
 function renderBoard(animate){
  const b = $('board');
+ showRight(!!S.board || drawing);
  if (!S.board) {
+  if (drawing) return;
   b.innerHTML = '<div class="empty"><div class="ghost">Finish your story and press <br>"Make my comic". Press "Check my writing" first to check your spelling and full stops!</div><div class="ghost">Your characters will star in a colourful comic here, as kid superheroes!</div></div>';
   $('rbtns').hidden = true; closeWords(); return;
  }
@@ -1735,7 +1804,7 @@ async function checkOnly(){ if (!busy && S.lines.length) await runCheck(); }
 async function finish(){
  if (busy || S.lines.length < 4) return;
  if (S.reqCheck && await runCheck()) return;
- busy = true; updateUI();
+ busy = true; drawing = true; showRight(true); updateUI();
  if (S.duo) { S.duo.done = true; pushPresence(); }
  $('wsvg').classList.add('busy');
  say(S.reqCheck ? 'Perfect writing! Now Paatti will turn your story into a comic…' : 'Ooh, let me turn your story into a comic, kanna…');
@@ -1745,7 +1814,7 @@ async function finish(){
  const v = await askJSON(boardPrompt(), 'default', 'board');
  S.board = cleanBoard(v) || cleanBoard(spareBoard());
  $('wsvg').classList.remove('busy');
- busy = false; save(); updateUI();
+ busy = false; drawing = false; save(); updateUI();
  renderBoard(true);
  say((S.mode === 'duo' ? 'Ta-da! Look at your comic come alive. What a team of writers!' : 'Ta-da! Look at your comic come alive. What a wonderful writer you are!') + ' Try the word swaps too!');
  makeWords();
@@ -1808,7 +1877,7 @@ Reply with JSON only: {"words": [{"word": "...", "alts": ["...", "...", "..."]}]
 }
 function cleanWords(v){
  const ok = s => typeof s === 'string' && /^[A-Za-z][A-Za-z' -]{0,20}$/.test(s.trim());
- const names = S.chars.map(c => c.name.toLowerCase()).concat(S.places.map(p => p.name.toLowerCase()));
+ const names = castPeople().map(n => n.toLowerCase()).concat(S.places.map(p => p.name.toLowerCase()));
  const out = [], seen = new Set();
  for (const x of (v && Array.isArray(v.words) ? v.words : []).slice(0, 10)) {
   const w = String(x && x.word || '').trim().toLowerCase();
@@ -1855,7 +1924,6 @@ function openWords(){
  if (!S.board) return;
  renderWords();
  $('words').hidden = false;
- if (!matchMedia('(max-width:720px)').matches) $('left').scrollTop = 0;
 }
 function closeWords(){ $('words').hidden = true; }
 async function makeWords(){
@@ -2053,6 +2121,8 @@ function pushPresence(){
 
 function renderHere(){
  const h = $('here'), lg = liveGame();
+ $('leaveBtn').hidden = !lg;
+ renderCodeBar();
  if (!lg) { h.innerHTML = '<span>Not in a room</span>'; return; }
  if (!connected()) { h.innerHTML = `<span>Room <b>${esc(lg.gid)}</b> · connecting…</span>`; return; }
  const ps = roomSeats[other(lg.role)];
@@ -2063,8 +2133,11 @@ function renderLookers(){
  if (liveGame()) return;
  if (!$('roomMsg').textContent) $('roomMsg').textContent = S.nick.trim() ? '' : 'Type your name first.';
 }
+// the big room code shows only while waiting for the friend; once they have joined it is in the top bar
 function renderCodeBar(){
- const lg = liveGame(), show = S.active === 'live' && !!lg;
+ const lg = liveGame();
+ const joined = !!lg && (lg.role === 'b' || lg.names[other(lg.role)] !== 'Your friend' || !!(connected() && roomSeats && roomSeats[other(lg.role)]));
+ const show = S.active === 'live' && !!lg && !joined;
  $('codeBar').hidden = !show;
  if (show) $('codeTxt').textContent = lg.gid;
 }
@@ -2087,7 +2160,7 @@ function syncGame(quiet){
   }
   if (!quiet && connected()) {
    if (!was && partner) {
-    if (firstTime && lg.role === 'a') { if (vis && !lp.begun) say(`${nm} joined your room! Write a title, then the first line.`); else toast(`${nm} joined your room ${lg.gid}!`, vis ? null : 'Go to Live story', goLive, !vis); }
+    if (firstTime && lg.role === 'a') { if (vis && !lp.begun) say(`${nm} joined your room! Write a title, then the first line.`); else toast(`${nm} joined your room ${lg.gid}!`, vis ? null : 'Open friend story', goLive, !vis); }
     else if (lp.begun) toast(`${nm} is back on your live story!`);
    }
    if (was && !partner) toast(`${nm} left the live story. Their turn will wait for them.`);
@@ -2097,7 +2170,7 @@ function syncGame(quiet){
  if (!g) { save(); if (vis) updateUI(); renderTabs(); return; }
  if (lg.role === 'b' && g.begun && !lp.begun) {
   lp.begun = true; lp.title = String(g.title || 'Our story').slice(0, 60);
-  if (vis) { renderStory(); duoCheer(); } else toast(`${friendName()} started your live story: "${lp.title}"`, 'Go to Live story', goLive, true);
+  if (vis) { renderStory(); duoCheer(); } else toast(`${friendName()} started your live story: "${lp.title}"`, 'Open friend story', goLive, true);
  }
  const theirs = (Array.isArray(g.lines) ? g.lines : []).slice(0, MAX / 2)
   .filter(l => l && Number.isInteger(l.n) && l.n > 0 && l.n <= MAX && typeof l.t === 'string')
@@ -2108,7 +2181,7 @@ function syncGame(quiet){
   const added = merged.length === before.length + 1 && merged.slice(0, -1).every((l, i) => l.n === before[i].n && l.text === before[i].text);
   if (!vis) {
    lp.lines = merged; save();
-   if (added && liveMyTurn()) toast(`${friendName()} wrote a line. It's your turn on the live story!`, 'Go to Live story', goLive, true);
+   if (added && liveMyTurn()) toast(`${friendName()} wrote a line. It's your turn on your friend story!`, 'Open friend story', goLive, true);
   } else if (added && !busy) {
    const nl = merged[merged.length - 1];
    busy = true; updateUI();
@@ -2117,7 +2190,7 @@ function syncGame(quiet){
  }
  if (g.done && !lp.board && lp.lines.length >= 4) {
   if (vis && !busy && !partnerDone) { partnerDone = true; finish(); }
-  else if (!vis && !doneToasted) { doneToasted = true; toast(`${friendName()} finished your live story! Open it to see the comic.`, 'Go to Live story', goLive, true); }
+  else if (!vis && !doneToasted) { doneToasted = true; toast(`${friendName()} finished your live story! Open it to see the comic.`, 'Open friend story', goLive, true); }
  }
  if (!g.done) { partnerDone = false; doneToasted = false; }
  if (vis) updateUI();
@@ -2125,14 +2198,23 @@ function syncGame(quiet){
 }
 
 /* ---------- mode (My story page only) ---------- */
-function setMode(m){
- if (S.begun || S.active !== 'mine') return;
- S.mode = m;
- if (m === 'nana') S.duo = null;
- save(); renderStory();
- say(m === 'duo' ? askName() : "Give your story a title, and I'll write the very first line.");
+/* the big first choice: write with Paatti, or with a friend on their own screen */
+let choosing = false;
+function renderChooser(){
+ $('chooser').hidden = !choosing;
+ for (const id of ['tabs', 'nana', 'paper', 'bar']) $(id).hidden = choosing;
+ if (choosing) { $('grown').hidden = true; closeMore(); }
 }
-function askName(){ return S.nick.trim() ? `Hello, ${cleanNick(S.nick)}! Two writers, one story. Play on two devices, or side by side on this one.` : "Two writers, one story! First, what's your name? Type it in, so your friend knows it's you."; }
+function choose(k){
+ if (busy) return;
+ choosing = false;
+ if (S.active !== k) return showPage(k);
+ renderStory(); renderBoard(); movePen();
+ if (k === 'mine') { say(GREET); $('title').focus(); }
+ else showPage.intro();
+}
+const GREET = "Give your story a title and tell me who is in it. Then I'll write the very first line!";
+function askName(){ return S.nick.trim() ? `Hello, ${cleanNick(S.nick)}! Two writers, one story, each on your own screen.` : "Two writers, one story! First, what's your name? Type it in, so your friend knows it's you."; }
 
 /* ---------- events ---------- */
 document.addEventListener('click', e => {
@@ -2157,25 +2239,16 @@ document.addEventListener('click', e => {
 });
 $('tabMine').addEventListener('click', () => showPage('mine'));
 $('tabLive').addEventListener('click', () => showPage('live'));
-$('mNana').addEventListener('click', () => setMode('nana'));
-$('mDuo').addEventListener('click', () => setMode('duo'));
+$('pickNana').addEventListener('click', () => choose('mine'));
+$('pickFriend').addEventListener('click', () => choose('live'));
 $('createBtn').addEventListener('click', createRoom);
 $('joinBtn').addEventListener('click', joinRoom);
 $('codeIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); joinRoom(); } });
 $('codeIn').addEventListener('input', () => { $('roomMsg').textContent = ''; });
 $('leaveBtn').addEventListener('click', leaveRoom);
 $('hNick').addEventListener('input', () => { S.nick = $('hNick').value; $('nick').value = S.nick; save(); pushPresence(); renderLookers(); renderHere(); });
-$('nick').addEventListener('input', () => { S.nick = $('nick').value; $('hNick').value = S.nick; renderHere();if (!$('p1').value || $('p1').dataset.auto) { $('p1').value = S.nick; $('p1').dataset.auto = 1; } save(); pushPresence(); renderLookers(); });
+$('nick').addEventListener('input', () => { S.nick = $('nick').value; $('hNick').value = S.nick; renderHere(); save(); pushPresence(); renderLookers(); });
 $('nick').addEventListener('change', () => { if (S.nick.trim()) say(askName()); });
-$('p1').addEventListener('input', () => { delete $('p1').dataset.auto; });
-$('localBtn').addEventListener('click', () => {
- const a = $('p1').value.trim(), b = $('p2').value.trim();
- S.duo = {kind: 'local', names: {a: cleanNick(a || 'Player 1'), b: cleanNick(b || 'Player 2')}, done: false};
- S.lines = []; S.begun = false; S.board = null; pending = null;
- save(); pushPresence(); renderStory(); renderBoard();
- say(`${nameOf('a')} and ${nameOf('b')}, write your title together, then ${nameOf('a')} writes the first line!`);
- $('title').focus();
-});
 $('addChar').addEventListener('submit', e => {
  e.preventDefault();
  const n = $('newChar').value.trim().replace(/\s+/g, ' ');
@@ -2261,15 +2334,29 @@ $('copyBtn').addEventListener('click', async () => {
  const txt = S.title + '\n\n' + S.lines.map(l => l.text).join(' ');
  try { await navigator.clipboard.writeText(txt); say('Copied! You can paste your story anywhere now.'); } catch(e) { say("Hmm, I couldn't copy that. Try selecting the words instead."); }
 });
-$('newBtn').addEventListener('click', () => { $('sure').hidden = false; $('newBtn').hidden = true; });
-$('noNew').addEventListener('click', () => { $('sure').hidden = true; $('newBtn').hidden = false; });
+/* the "More" menu keeps the small jobs out of the way: undo, copy, new story, auto-correct */
+function closeMore(){ $('moreMenu').hidden = true; $('moreBtn').setAttribute('aria-expanded', false); }
+$('moreBtn').addEventListener('click', e => {
+ e.stopPropagation();
+ const open = $('moreMenu').hidden;
+ $('moreMenu').hidden = !open; $('moreBtn').setAttribute('aria-expanded', open);
+ if (open) $('moreMenu').querySelector('button:not(:disabled)')?.focus();
+});
+$('moreMenu').addEventListener('click', e => { if (e.target.closest('button')) closeMore(); });
+document.addEventListener('click', e => { if (!$('moreMenu').hidden && !e.target.closest('#moreMenu')) closeMore(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('moreMenu').hidden) { closeMore(); $('moreBtn').focus(); } });
+$('newBtn').addEventListener('click', () => { $('sure').hidden = false; $('yesNew').focus(); });
+$('noNew').addEventListener('click', () => { $('sure').hidden = true; });
 $('yesNew').addEventListener('click', () => {
  // only the page that is showing starts over; the other page is untouched
- if (S.active === 'live') { resetLive(); pending = null; }
- else { const m = S.mode; S.pages.mine = freshPage(m === 'duo' ? 'duo' : 'nana'); }
- $('sure').hidden = true; $('newBtn').hidden = false; $('title').value = ''; $('kid').value = '';
+ const wasLive = S.active === 'live';
+ if (wasLive) { resetLive(); pending = null; }
+ else S.pages.mine = freshPage('nana');
+ $('sure').hidden = true; $('title').value = ''; $('castIn').value = ''; $('kid').value = '';
+ // a new story with Paatti starts at the big choice again
+ if (!wasLive) choosing = true;
  save(); renderSide(); renderStory(); renderBoard(); pushPresence(); renderLookers();
- say(S.active === 'live' ? `A fresh live page! Make a room, or type a friend's room code.` : S.mode === 'duo' ? 'A fresh page! Type both names to start.' : 'A fresh page! What will your next story be called?');
+ say(wasLive ? `A fresh live page! Make a room, or type a friend's room code.` : 'A fresh page! Who will you write with this time?');
 });
 $('doneBtn').addEventListener('click', finish);
 $('checkBtn').addEventListener('click', checkOnly);
@@ -2323,11 +2410,15 @@ const ro = new ResizeObserver(movePen); ro.observe($('kidWrap'));
 function boot(d){
  load(d);
  if (location.hash === '#live' || location.hash === '#play') S.active = 'live';
- $('nick').value = S.nick; $('hNick').value = S.nick; if (S.nick) { $('p1').value = S.nick; $('p1').dataset.auto = 1; }
+ $('nick').value = S.nick; $('hNick').value = S.nick;
+ // a fresh visit starts with the big "who are you writing with?" choice
+ choosing = !hasStory(S.pages.mine) && !hasStory(S.pages.live) && !S.pages.live.duo && !location.hash;
+ $('picNana').innerHTML = '<svg viewBox="0 0 120 140" aria-hidden="true">' + $('wsvg').innerHTML + '</svg>';
+ $('picFriend').innerHTML = avatar(S.chars[0] || DEF_CHARS[0], 0) + avatar(S.chars[2] || DEF_CHARS[2], 2);
  renderSide(); renderStory(); renderBoard();
  const n = S.lines.length;
  if (S.active === 'live') {
-  if (!S.duo) say(S.nick.trim() ? `Hello, ${cleanNick(S.nick)}! Make a room and tell your friend its code, or type your friend's code to join their room.` : "This is your live story page. Type your name, then make a room or join your friend's room.");
+  if (!S.duo) say(S.nick.trim() ? `Hello, ${cleanNick(S.nick)}! Make a room and tell your friend its code, or type your friend's code to join their room.` : "This is your page for writing with a friend. Type your name, then make a room or join your friend's room.");
   else if (S.begun) duoCheer();
   else say(S.duo.role === 'a' ? `${nameOf('a')}, write a title, then the first line.` : `Waiting for ${nameOf('a')} to write the title…`);
  } else if (S.mode === 'nana') {
