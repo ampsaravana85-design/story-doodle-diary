@@ -9,6 +9,11 @@ compatibility_date = "2026-12-01"
 [assets]
 directory = "./public"
 
+# Workers AI: Paatti's lines, the writing check and the comic.
+# The free plan includes a daily allowance; when it runs out, the page uses its built-in backups.
+[ai]
+binding = "AI"
+
 # One Durable Object per room code: it holds the two players and their story.
 [[durable_objects.bindings]]
 name = "ROOMS"
