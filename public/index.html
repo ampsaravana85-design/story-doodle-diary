@@ -1028,24 +1028,24 @@ async function typeLine(text, by){
 const castList = () => S.chars.map(c => c.name).join(', ');
 const placeList = () => S.places.map(p => p.name).join(', ');
 function storyText(){ return S.lines.map((l,i) => `${i+1}. (${l.by === 'ai' ? 'Paatti' : 'Child'}) ${l.text}`).join('\n'); }
+const KEEP_LINES = 6;   // latest lines sent to Paatti's AI; line 1 (the story's start) is always sent too
 function linePrompt(n){
- return `You are Paatti, a kind, funny South Indian grandmother (paatti means grandma in Tamil) who loves telling stories and helps a child aged 8 to 12 practise story writing. You and the child take turns: you write one line, then the child writes one line. The whole story is at most ${MAX} lines (two notebook pages).
-
+ const tag = (l, i) => `${i+1}. (${l.by === 'ai' ? 'Paatti' : 'Child'}) ${l.text}`;
+ const all = S.lines.map(tag), cut = all.length > KEEP_LINES + 1;
+ const story = !all.length ? '(nothing yet)' : cut ? [all[0], '…', ...all.slice(-KEEP_LINES)].join('\n') : all.join('\n');
+ const job = n === 1 ? 'Start the story: bring a picked character to a place with a small fun problem that fits the title.'
+  : n >= MAX - 3 ? "Follow on from the child's last line and start wrapping up, so the child can write a happy ending."
+  : "Follow on from the child's last line and build on what they wrote. Leave something open for the child.";
+ return `You are Paatti, a warm, funny South Indian grandma. You and a child aged 8 to 12 write a story together, one line each, ${MAX} lines in all.
 Story title: "${S.title}"
-Characters the child can use: ${castList()}
-Places the child can use: ${placeList()}
-Characters and places the child picked: ${S.picked.join(', ') || 'none yet'}
+Characters: ${castList()}${n === 1 ? `\nPlaces: ${placeList()}` : ''}
+The child picked: ${S.picked.join(', ') || 'none'}
 
-Story so far:
-${storyText() || '(nothing yet)'}
+Story${cut ? ' (start and latest lines)' : ''}:
+${story}
 
-Write line ${n} of ${MAX}.
-- One sentence, 8 to 22 words, simple everyday words a 9-year-old can read easily.
-- ${n === 1 ? 'Open the story: introduce a picked character (or one from the list) at a place, with a small fun problem or surprise that fits the title.' : "Follow on directly from the child's last line and build on their idea; never ignore or undo it. Use the characters, places and things the child wrote about. Do not repeat or reword any earlier line, and do not start with the same words as your last line."}
-- ${n >= MAX - 3 ? 'The story is nearly finished: start wrapping it up so the child can write a happy, satisfying ending.' : 'Leave something open so the child has an idea for the next line.'}
-- Keep it kind and safe for children: no violence, injury, horror, romance, rude words, brands or real people. If the child's last line is unkind or unsafe, do not repeat it; gently steer the story somewhere fun.
-Also write "cheer": one short message to the child (at most 16 words) in a warm, playful grandma voice, simple words. You may sometimes call the child "kanna" (dear). ${n === 1 ? 'Invite them to write the next line.' : 'Praise one specific thing in their last line, or ask a question that sparks their next idea.'}
-
+Write line ${n}: one sentence, 8 to 22 easy words. ${job} Never repeat an earlier line or start like your last one. Keep it kind and safe: no violence, scary or rude things, romance, brands or real people; if the child wrote something unkind, steer somewhere fun.
+"cheer": up to 16 words to the child in a playful grandma voice, sometimes calling them "kanna". ${n === 1 ? 'Invite their next line.' : 'Praise one thing in their line, or ask a question that sparks an idea.'}
 Reply with JSON only: {"line": "...", "cheer": "..."}`;
 }
 function boardPrompt(){
@@ -1085,10 +1085,14 @@ async function askJSON(prompt, tier, task){
 /* an AI line is used only if it is one sensible, new sentence */
 function goodLine(r){
  if (!r || typeof r.line !== 'string') return null;
- let line = r.line.replace(/^\s*(line\s*\d+\s*[:.)-]\s*)/i, '').replace(/^["“'‘]+|["”'’]+$/g, '').replace(/\s+/g, ' ').trim();
+ let line = r.line.replace(/^\s*(line\s*\d+\s*[:.)-]\s*)/i, '').replace(/\s+/g, ' ').trim();
+ // take off quote marks only when they wrap the whole line, so speech like ...said, "Hi!" keeps its closing quote
+ if (/^["“]/.test(line) && /["”]$/.test(line) && (line.match(/["“”]/g) || []).length === 2) line = line.slice(1, -1).trim();
  const words = line.split(' ').length;
  if (words < 4 || words > 40 || /[{}<>\[\]]/.test(line)) return null;
  if (S.lines.some(l => l.text.toLowerCase() === line.toLowerCase())) return null;
+ // tidy the end: no trailing comma or dash before the full stop, and no "!." or "?." pairs
+ line = line.replace(/[\s,;:–—-]+$/, '').replace(/([!?])\.(?=["”]?$)/, '$1').replace(/([!?])(["”])\.$/, '$1$2');
  if (!/[.!?…"”]$/.test(line)) line += '.';
  const cheer = typeof r.cheer === 'string' && r.cheer.trim() && r.cheer.length <= 200 ? r.cheer.trim() : '';
  return {line, cheer};
