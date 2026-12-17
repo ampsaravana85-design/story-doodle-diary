@@ -479,8 +479,8 @@ mark.bad{background:transparent;color:inherit;text-decoration:underline wavy var
     <span id="pinMsg" role="alert"></span>
    </div>
    <div id="gOpen" hidden>
-    <label class="tog"><input type="checkbox" id="reqCheck"> Children must add every missing full stop before making the comic</label>
-    <button class="small go" id="autoBtn">Auto-correct: add full stops</button>
+    <label class="tog"><input type="checkbox" id="reqCheck"> Children must fix every mistake before making the comic</label>
+    <button class="small go" id="autoBtn">Auto-correct all mistakes</button>
     <button class="small" id="relockBtn">Lock</button>
    </div>
   </div>
@@ -1041,7 +1041,7 @@ ${storyText() || '(nothing yet)'}
 
 Write line ${n} of ${MAX}.
 - One sentence, 8 to 22 words, simple everyday words a 9-year-old can read easily.
-- ${n === 1 ? 'Open the story: introduce a picked character (or one from the list) at a place, with a small fun problem or surprise that fits the title.' : "Follow on directly from the child's last line and build on their idea; never ignore or undo it."}
+- ${n === 1 ? 'Open the story: introduce a picked character (or one from the list) at a place, with a small fun problem or surprise that fits the title.' : "Follow on directly from the child's last line and build on their idea; never ignore or undo it. Use the characters, places and things the child wrote about. Do not repeat or reword any earlier line, and do not start with the same words as your last line."}
 - ${n >= MAX - 3 ? 'The story is nearly finished: start wrapping it up so the child can write a happy, satisfying ending.' : 'Leave something open so the child has an idea for the next line.'}
 - Keep it kind and safe for children: no violence, injury, horror, romance, rude words, brands or real people. If the child's last line is unkind or unsafe, do not repeat it; gently steer the story somewhere fun.
 Also write "cheer": one short message to the child (at most 16 words) in a warm, playful grandma voice, simple words. You may sometimes call the child "kanna" (dear). ${n === 1 ? 'Invite them to write the next line.' : 'Praise one specific thing in their last line, or ask a question that sparks their next idea.'}
@@ -1068,42 +1068,239 @@ Panels follow the story in order; the last one shows the ending.
 
 Reply with JSON only: {"panels": [ ... ]}`;
 }
-async function askJSON(prompt, tier){
- const s = await getSample();
- if (!s) return null;
+/* Paatti's AI on Cloudflare: the page sends a prompt to the Worker, which runs it on Workers AI */
+let aiTired = false;
+async function askJSON(prompt, tier, task){
+ const ctl = new AbortController();
+ const tm = setTimeout(() => ctl.abort(), task === 'line' || task === 'words' ? 15000 : 30000);
  try {
-  const v = await s.json(prompt, {modelTier: tier});
-  return typeof v === 'string' ? JSON.parse(v) : v;
- } catch(e) {
-  if (e && e.code === 'rate_limited') say("Aiyo, Paatti needs a little rest. Try again in a minute, kanna!");
-  try { const r = await s(prompt, {modelTier: tier}); const m = (r.text || '').match(/\{[\s\S]*\}/); return m ? JSON.parse(m[0]) : null; } catch(e2) { return null; }
- }
+  const r = await fetch('/api/paatti', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({task: task || 'line', prompt}), signal: ctl.signal});
+  if (r.status === 429) { if (!aiTired) { aiTired = true; toast("Paatti's thinking cap needs a rest for today, so she is using her story notebook. Your stories still work!"); } return null; }
+  if (!r.ok) return null;
+  const d = await r.json();
+  return d && d.data && typeof d.data === 'object' ? d.data : null;
+ } catch(e) { return null; }
+ finally { clearTimeout(tm); }
+}
+/* an AI line is used only if it is one sensible, new sentence */
+function goodLine(r){
+ if (!r || typeof r.line !== 'string') return null;
+ let line = r.line.replace(/^\s*(line\s*\d+\s*[:.)-]\s*)/i, '').replace(/^["“'‘]+|["”'’]+$/g, '').replace(/\s+/g, ' ').trim();
+ const words = line.split(' ').length;
+ if (words < 4 || words > 40 || /[{}<>\[\]]/.test(line)) return null;
+ if (S.lines.some(l => l.text.toLowerCase() === line.toLowerCase())) return null;
+ if (!/[.!?…"”]$/.test(line)) line += '.';
+ const cheer = typeof r.cheer === 'string' && r.cheer.trim() && r.cheer.length <= 200 ? r.cheer.trim() : '';
+ return {line, cheer};
 }
 
-/* spare story notebook when Claude can't be reached */
-const SPARE = [
- 'Suddenly, a loud HONK echoed from somewhere very close by!',
- 'Everyone froze, then tried very hard not to giggle.',
- 'Just then, a tiny note fluttered down from the sky.',
- 'It said, in wobbly letters, "Follow the yellow chalk arrows."',
- 'The arrows led somewhere nobody expected at all.',
- 'A small, fluffy puppy was sitting there, wagging its tail.',
- 'Around its neck hung a key with a shiny red ribbon.',
- 'Nobody knew what the key opened, but they wanted to find out.',
- 'They searched every corner, laughing each time they guessed wrong.'
+/* ---------- Paatti's story notebook: backup lines when the AI can't answer ----------
+   Lines are picked to fit the stage of the story and what the child just wrote,
+   use the story's own characters and places, and are never repeated in one story. */
+const SP_OPEN = [
+ 'On the day of "{title}", {who} woke up {at} with a funny feeling that something big would happen.',
+ 'It all began {at}, when {who} heard a tiny knock that seemed to come from nowhere.',
+ '{who} was sitting {at} when a bright blue envelope slid under the door.',
+ 'Nobody expected anything special {at} that morning, until {who} spotted something very strange.',
+ '{who} and {pal} were {at} when the ground gave a small, wobbly shake.',
+ 'One rainy Monday {at}, {who} found a box with "{title}" written on the lid.',
+ 'Everything was quiet {at}, until {who} let out a giant gasp.',
+ '{who} had a secret plan, and today {at} was the day to try it.',
+ 'The trouble started {at}, when {who} lost something very important.',
+ 'It was the last day before the holidays, and {who} was {at} feeling extra curious.'
 ];
-const ENDS = ['As the sun began to set, everyone agreed it had been the best day ever.', 'And from that day on, they always kept an eye out for surprises.'];
-function spare(n){
- const who = S.picked.find(p => S.chars.some(c => c.name === p)) || S.chars[0]?.name || 'Siddharth';
- const where = S.picked.find(p => S.places.some(x => x.name === p)) || S.places[0]?.name || 'school';
- let line;
- if (n === 1) line = `One sunny morning at ${where.toLowerCase()}, ${who} found a strange glowing map in their bag.`;
- else if (n >= MAX - 1) line = ENDS[0];
- else if (n >= MAX - 3) line = ENDS[1];
- else line = SPARE[Math.floor(n/2) % SPARE.length];
- const cheers = ['Ooh, lovely writing! What happens next?', 'Ha! I did not see that coming. Your turn!', 'Brilliant idea, kanna. Keep it going!'];
- return {line, cheer: (usedSpare ? '' : "My glasses are a bit foggy, so I'm using my old story notebook. ") + cheers[n % cheers.length]};
+const SP_MID = {
+ animal: [
+  'The {animal} tilted its head, as if it understood every single word.',
+  'Suddenly the {animal} ran off, and {who} had to follow it as fast as possible.',
+  'The {animal} dropped something shiny right at {who}\'s feet.',
+  '{pal} whispered, "I think the {animal} is trying to tell us something!"',
+  'The {animal} did a little dance, and everyone burst out laughing.'
+ ],
+ food: [
+  'The smell of {food} drifted through the air and made everyone\'s tummy rumble.',
+  'But when they looked again, the {food} had completely disappeared!',
+  '{pal} found a trail of crumbs leading somewhere unexpected.',
+  '{who} decided to share the {food}, and that changed everything.'
+ ],
+ weather: [
+  'Dark clouds rolled in, and big drops of rain began to splash down.',
+  'The wind whooshed so hard that {who}\'s hat flew away.',
+  'Then a rainbow appeared, brighter than any rainbow they had ever seen.',
+  'Everyone ran for shelter, giggling and dripping wet.'
+ ],
+ scared: [
+  '{who} took a deep breath and said, "Let\'s be brave together."',
+  'It turned out to be much less scary than they thought.',
+  '{pal} switched on a torch, and the shadows were not scary at all.',
+  'Holding hands, they tiptoed forward one slow step at a time.'
+ ],
+ happy: [
+  'Everyone cheered so loudly that the birds flew up from the trees.',
+  '{who} could not stop smiling, but there was still one surprise left.',
+  'They danced around in a circle until they were too dizzy to stand.',
+  'Just when everything seemed perfect, {pal} noticed something odd.'
+ ],
+ sad: [
+  '{pal} gave {who} a big hug and said, "Don\'t worry, we will fix this."',
+  'They sat down to think, and slowly a clever idea began to grow.',
+  'Then {who} remembered something that might help.',
+  'A kind old neighbour walked past and asked what was wrong.'
+ ],
+ magic: [
+  'Sparkles fizzed out of nowhere and swirled around {who}.',
+  'The magic made everything in the room turn a different colour!',
+  '{pal} said the magic words, but something unexpected happened instead.',
+  'A tiny voice said, "You have three wishes, so choose carefully."'
+ ],
+ space: [
+  'The rocket shook, rumbled, and zoomed up towards the stars.',
+  'Out in space, a friendly little alien waved hello.',
+  'The planet below was covered in purple grass and giant bouncy rocks.',
+  '{who} floated upside down and laughed at how funny it felt.'
+ ],
+ game: [
+  'The score was tied, and there was only one minute left!',
+  '{pal} passed the ball, and {who} took a deep breath.',
+  'The crowd went quiet as everyone waited to see what would happen.',
+  'Win or lose, they promised to cheer for each other.'
+ ],
+ travel: [
+  'The {ride} bumped along until it stopped somewhere they had never been.',
+  'Through the window, {who} saw something that made everyone point and shout.',
+  'Halfway there, the {ride} made a strange clunking sound.'
+ ],
+ school: [
+  'The teacher smiled and said, "Today we are doing something very different."',
+  'Inside {who}\'s desk was a note that was not there yesterday.',
+  'The whole class gasped when the classroom door creaked open.'
+ ],
+ general: [
+  'Just then, {pal} came running over, waving both arms.',
+  '"Wait a minute," said {who}, "I have an idea!"',
+  'Something under the bench began to glow a soft green.',
+  'They followed a trail of muddy footprints around the corner.',
+  'A gust of wind blew a map right into {who}\'s hands.',
+  'Nobody could believe what was hiding behind the big blue door.',
+  '{pal} pointed at the sky and shouted, "Look up there!"',
+  'They decided to split up and search, but agreed to meet back soon.',
+  'The clock struck three, and something magical began to happen.',
+  'A small voice called out, "Please help me, I\'m stuck!"',
+  'It was much harder than they thought, but they did not give up.',
+  '{who} counted to three, and they all jumped at the same time.',
+  'There, in the middle of the path, sat a very confused duck.',
+  'The answer had been right in front of them all along.',
+  '{pal} laughed so hard that a giggle snort came out.',
+  'They crept closer and closer to the mysterious sound.',
+  'A friendly old man with a long white beard winked at {who}.',
+  'Then the lights flickered, once, twice, three times.',
+  '{who} made a plan and drew it with chalk on the ground.',
+  'Everyone agreed it was the strangest thing that had ever happened {at}.',
+  'Suddenly, they heard music playing from somewhere very close.',
+  'The tiny door was locked, but {pal} had a clever idea.',
+  'With a loud POP, a bunch of bright balloons floated past.',
+  '{who} remembered what Grandma always said: "Be kind, and be brave."'
+ ]
+};
+const SP_WRAP = [
+ 'Slowly, everything started to make sense, and {who} began to smile.',
+ 'Together, they worked out the very last piece of the puzzle.',
+ '{pal} said, "I think we are almost home now."',
+ 'The sun began to set, painting the sky orange and pink.',
+ 'Everyone gathered around, ready to celebrate.',
+ 'At last, they knew exactly what they had to do.'
+];
+const SP_END = [
+ 'And from that day on, {who} always kept an eye out for surprises.',
+ 'It had been the most amazing day ever, and they could not wait for the next adventure.',
+ 'That night, {who} fell asleep smiling, dreaming about everything that had happened.',
+ 'Everyone agreed it was the best day {at} ever, and they laughed all the way home.',
+ 'And that is how a very ordinary day became the most special one of all.',
+ '{who} and {pal} promised to stay best friends forever, no matter what.'
+];
+const SP_CHEERS = [
+ 'Ooh, lovely writing! What happens next?', 'Ha! I did not see that coming. Your turn!', 'Brilliant idea, kanna. Keep it going!',
+ 'What a clever line! Can you add a surprise?', 'I love your words! What will {who} do now?', 'Super! Tell me how everyone feels.',
+ 'Wonderful! Maybe someone could say something?', 'Ooh, exciting! Where will the story go next?', 'You are a real storyteller, kanna!',
+ 'Hee hee, that made me smile. Your turn!', 'Very good! Can you use a describing word next?', 'Fantastic! What sound might they hear?'
+];
+const SP_THEMES = [
+ ['animal', /\b(dogs?|pupp(y|ies)|cats?|kittens?|monkeys?|bears?|lions?|tigers?|elephants?|birds?|parrots?|rabbits?|bunn(y|ies)|snakes?|horses?|cows?|fish|frogs?|ducks?|owls?|dragons?|dinosaurs?|unicorns?|squirrels?|crows?)\b/i],
+ ['food', /\b(cakes?|mangoes|mangos?|ice ?cream|pizzas?|biscuits?|cookies?|sweets?|chocolates?|dosas?|idlis?|laddoos?|samosas?|sandwich(es)?|apples?|bananas?|lunch|dinner|breakfast|snacks?)\b/i],
+ ['weather', /\b(rain|rains|rained|raining|rainy|storm\w*|thunder\w*|snow\w*|wind|windy|lightning|cloud|clouds|cloudy)\b/i],
+ ['scared', /\b(scared|afraid|frightened|dark|ghosts?|monsters?|creepy|spooky|noise|shiver\w*)\b/i],
+ ['sad', /\b(sad|cried|crying|angry|upset|lost|missing|broke|broken|hurt)\b/i],
+ ['happy', /\b(laugh\w*|happy|cheer\w*|danc\w*|party|celebrat\w*|giggl\w*|won|win)\b/i],
+ ['magic', /\b(magic\w*|wizards?|witch(es)?|spells?|potions?|fair(y|ies)|wands?|glow\w*|wish(es)?)\b/i],
+ ['space', /\b(rockets?|space|moon|planets?|aliens?|stars?|mars|astronauts?)\b/i],
+ ['game', /\b(cricket|football|ball|race|match|game|team|goal|score\w*)\b/i],
+ ['travel', /\b(car|bus|train|bike|bicycle|plane|boat|ship|auto|scooter)\b/i],
+ ['school', /\b(teacher|class|homework|exam|test|lesson|headmaster|principal)\b/i]
+];
+const NAME_SKIP = new Set(['I','The','A','An','And','But','Then','When','Suddenly','After','Before','One','It','They','We','He','She','You','My','Our','Their','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday','Mr','Mrs','Ms','Miss','Dr','Everyone','Nobody','Somebody','Just','So','Because','At','In','On','Once','There','This','That','What','Where','Why','How','Oh','Wow','Yes','No','Please','Grandma','Paatti','OK','Okay']);
+function namesIn(text){
+ const found = [];
+ for (const c of S.chars) if (new RegExp('\\b' + reEsc(c.name) + '\\b', 'i').test(text)) found.push(c.name);
+ text.split(/\s+/).forEach((w, i) => { const m = w.match(/^["'(]*([A-Z][a-z]{2,})/); if (m && (i > 0 || found.length === 0) && !NAME_SKIP.has(m[1]) && !found.includes(m[1]) && !S.places.some(p => p.name === m[1])) found.push(m[1]); });
+ return found;
 }
+function placeAt(name){
+ const n = String(name || 'home').trim(), low = n.toLowerCase();
+ if (low === 'home' || low === 'school') return 'at ' + low;
+ if (/^(classroom|playground|school playground|park|kitchen|forest|garden|library|jungle|room|bedroom|zoo)$/.test(low)) return 'in the ' + low;
+ if (/^(beach|street|road|farm|bus|train|moon)$/.test(low)) return 'on the ' + low;
+ return /^[A-Z]/.test(n) && n.includes(' ') ? 'at ' + n : 'at the ' + low;
+}
+function spare(n){
+ const kidLines = S.lines.filter(l => l.by !== 'ai');
+ const last = kidLines.length ? kidLines[kidLines.length - 1].text : '';
+ const recent = S.lines.slice(-4).map(l => l.text).join(' ');
+ // who: someone the child just wrote about, else someone in the story, else a picked or random character
+ // most recent names first, and the child's names before Paatti's
+ const inLast = namesIn(last);
+ const inStory = [...new Set([...kidLines].reverse().flatMap(l => namesIn(l.text)).concat(namesIn(S.lines.map(l => l.text).join(' '))))];
+ const picked = S.picked.filter(p => S.chars.some(c => c.name === p));
+ const rnd = a => a[Math.floor(Math.random() * a.length)];
+ const who = inLast[0] || picked[0] || inStory[0] || rnd(S.chars.map(c => c.name)) || 'Siddharth';
+ const pals = [...new Set(inLast.concat(inStory, picked, S.chars.map(c => c.name)))].filter(x => x !== who);
+ const pal = pals[0] || 'their best friend';
+ // where: the last place named in the story, else a picked place
+ let where = null;
+ for (const l of [...S.lines].reverse()) { const p = S.places.find(p => new RegExp('\\b' + reEsc(p.name) + '\\b', 'i').test(l.text)); if (p) { where = p.name; break; } }
+ // else a place in the title ("Lost in the Forest"), else a picked place, else any place
+ const inTitle = S.places.find(p => new RegExp('\\b' + reEsc(p.name) + '\\b', 'i').test(S.title || '')) || (typeof placeFromText === 'function' ? placeFromText(S.title || '') : null);
+ where = where || (inTitle && inTitle.name) || S.places.find(p => isPicked(p.name))?.name || rnd(S.places.map(p => p.name)) || 'Home';
+ const animal = (last.match(SP_THEMES[0][1]) || recent.match(SP_THEMES[0][1]) || [])[0];
+ const food = (last.match(SP_THEMES[1][1]) || recent.match(SP_THEMES[1][1]) || [])[0];
+ const ride = (last.match(SP_THEMES[9][1]) || recent.match(SP_THEMES[9][1]) || [])[0];
+ const one = w => w.toLowerCase().replace(/ies$/, 'y').replace(/(ch|sh|x)es$/, '$1').replace(/([^s])s$/, '$1');
+ const fill = s => s.replace(/\{who\}/g, who).replace(/\{pal\}/g, pal).replace(/\{at\}/g, placeAt(where))
+  .replace(/\{title\}/g, S.title || 'our story').replace(/\{animal\}/g, one(animal || 'puppy'))
+  .replace(/\{food\}/g, (food || 'snacks').toLowerCase()).replace(/\{ride\}/g, (ride || 'bus').toLowerCase())
+  .replace(/^([a-z])/, c => c.toUpperCase());
+ const used = new Set(S.lines.map(l => l.sp).filter(Boolean));
+ const pool = (key, list) => list.map((t, i) => ({id: key + i, t})).filter(x => !used.has(x.id));
+ let cands = [];
+ if (n === 1) cands = pool('o', SP_OPEN);
+ else if (n >= MAX - 1) cands = pool('e', SP_END);
+ else if (n >= MAX - 3) cands = pool('w', SP_WRAP);
+ else {
+  // themes in the child's last line count most, then the last few lines
+  const themes = SP_THEMES.filter(([, re]) => re.test(last)).map(([k]) => k);
+  const later = SP_THEMES.filter(([k, re]) => !themes.includes(k) && re.test(recent)).map(([k]) => k);
+  for (const k of themes.concat(later)) { cands = pool(k, SP_MID[k]); if (cands.length) break; }
+  if (!cands.length || Math.random() < 0.25) cands = cands.concat(pool('g', SP_MID.general));
+ }
+ if (!cands.length) cands = pool('g', SP_MID.general);
+ if (!cands.length) cands = [{id: null, t: SP_MID.general[n % SP_MID.general.length]}];
+ const pick = rnd(cands);
+ const usedCheers = new Set(S.lines.map(l => l.ch).filter(x => x != null));
+ const cheerPool = SP_CHEERS.map((c, i) => ({i, c})).filter(x => !usedCheers.has(x.i));
+ const ch = rnd(cheerPool.length ? cheerPool : SP_CHEERS.map((c, i) => ({i, c})));
+ return {line: fill(pick.t), sp: pick.id, ch: ch.i,
+  cheer: (usedSpare ? '' : "My glasses are a bit foggy, so I'm using my old story notebook. ") + fill(ch.c)};
+}
+
 function spareBoard(){
  const chunks = [], L = S.lines;
  const k = Math.min(5, Math.max(4, Math.ceil(L.length/4)));
@@ -1138,11 +1335,11 @@ async function nanaTurn(){
  $('wsvg').classList.add('busy');
  say('Hmm, let me stir my ink pot and think…');
  const n = S.lines.length + 1;
- let r = await askJSON(linePrompt(n), 'quick');
- if (!r || typeof r.line !== 'string' || !r.line.trim()) { r = spare(n); usedSpare = true; }
+ let r = goodLine(await askJSON(linePrompt(n), 'quick', 'line'));
+ if (!r) { r = spare(n); usedSpare = true; }
  const line = r.line.trim().slice(0, 220);
  await typeLine(line, 'ai');
- S.lines.push({by:'ai', text: line, n});
+ S.lines.push(r.sp ? {by:'ai', text: line, n, sp: r.sp, ch: r.ch} : {by:'ai', text: line, n});
  $('wsvg').classList.remove('busy');
  busy = false;
  say(String(r.cheer || 'Your turn, kanna!').slice(0, 160) + (isDone() ? " Both pages are full! Press the comic button." : ''));
@@ -1198,24 +1395,169 @@ function undo(){
  say('No problem! Change the line and add it again.');
 }
 
-/* ---------- writing check ---------- */
-const TYPES = {punctuation:'Full stop'};
+/* ---------- writing check ----------
+   Two parts: rules built into the page (they always work, even with no internet),
+   and Paatti's AI check (Workers AI), which finds the mistakes the rules can't. */
+const TYPES = {stop:'Full stop', punctuation:'Punctuation', spelling:'Spelling', grammar:'Grammar', capital:'Capital letter'};
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wordRe = (w, f) => new RegExp((/^\w/.test(w) ? '\\b' : '') + reEsc(w) + (/\w$/.test(w) ? '\\b' : ''), f || '');
 const checkedLines = () => S.lines.filter(l => l.by !== 'ai');
-/* The check looks at one thing only: every sentence (each line) ends with a full stop.
-   ! and ? also count, because they end a sentence too. */
+const cap1 = w => w.charAt(0).toUpperCase() + w.slice(1);
+const keepCase = (wrong, fix) => /^[A-Z]/.test(wrong) ? cap1(fix) : fix;
+/* words children often misspell (both British and American spellings are fine, so neither is listed) */
+const MISSPELT = Object.fromEntries(`becuase because|becasue because|beacuse because|becos because|becuz because|cuz because|freind friend|frend friend|freinds friends|frends friends|tomorow tomorrow|tommorow tomorrow|tommorrow tomorrow|suprise surprise|surprize surprise|suprised surprised|alot a lot|wat what|wen when|wich which|whitch which|beutiful beautiful|beautifull beautiful|butiful beautiful|realy really|reely really|finaly finally|untill until|wierd weird|recieve receive|recieved received|belive believe|beleive believe|thier their|thru through|peple people|poeple people|sed said|sayd said|wos was|woz was|wuz was|waz was|thay they|ther there|whent went|wanna want to|gonna going to|dinasaur dinosaur|dinosuar dinosaur|scool school|skool school|techer teacher|teecher teacher|libary library|diffrent different|intresting interesting|evry every|evryone everyone|evrything everything|sumthing something|somthing something|somethink something|anythink anything|nothink nothing|nite night|rong wrong|writting writing|runing running|swiming swimming|stoped stopped|droped dropped|shoped shopped|jumpped jumped|happend happened|opend opened|plaied played|playd played|cryed cried|tryed tried|hapy happy|excitment excitement|sudenly suddenly|suddenley suddenly|suddently suddenly|suddnly suddenly|quikly quickly|quickley quickly|carefull careful|helpfull helpful|wonderfull wonderful|thankyou thank you|allways always|allready already|togehter together|togather together|togeather together|anoying annoying|aweful awful|bycicle bicycle|bicicle bicycle|brekfast breakfast|breakfest breakfast|chocolote chocolate|choclate chocolate|climed climbed|desided decided|docter doctor|enuff enough|enuf enough|famly family|familly family|fone phone|gess guess|hav have|helo hello|hous house|jurney journey|journy journey|kichen kitchen|laffed laughed|larfed laughed|lerned learned|lissen listen|lisen listen|littel little|litle little|lovly lovely|mabey maybe|maybee maybe|minit minute|mountin mountain|mountian mountain|noone no one|ofcourse of course|peice piece|pritty pretty|probly probably|probaly probably|rember remember|remeber remember|resturant restaurant|sandwhich sandwich|scarey scary|shure sure|sience science|skared scared|sumone someone|speshal special|teh the|tho though|tiered tired|tierd tired|tounge tongue|unkle uncle|vegtables vegetables|wach watch|wher where|whith with|wiht with|woud would|wud would|cud could|shud should|yestarday yesterday|yesterdy yesterday|yu you|u you|ur your|pls please|plz please|frist first|chiken chicken|elefant elephant|giraf giraffe|girafe giraffe|monkies monkeys|donkies donkeys|hungery hungry|angery angry|wated waited|wating waiting|staid stayed|castel castle|dragen dragon|monstor monster|tresure treasure|treasur treasure|iland island|pirat pirate|roket rocket|rocet rocket|planit planet|alein alien|robbot robot|magik magic|majic magic|wizzard wizard|jungel jungle|playgound playground|playgroud playground|granma grandma|gost ghost|ghostes ghosts|wolfs wolves|knifes knives|leafs leaves|mouses mice|sheeps sheep|childs children|foots feet|tooths teeth|womans women|gooder better|bestest best|beatiful beautiful|bueatiful beautiful|favrite favourite|favourit favourite|favorit favorite|colourfull colourful|colorfull colorful|exellent excellent|excelent excellent|explaned explained|cought caught|thort thought|brang brought|bringed brought|pictur picture|presant present|prise prize|sissor scissors|siad said|saw saw`.split('|').map(p => p.split(' ')).filter(p => p[0] !== p[1]).map(([w, ...r]) => [w, r.join(' ')]));
+/* past tenses made the regular way that should be special */
+const PAST = Object.fromEntries(`runned ran|goed went|sayed said|eated ate|catched caught|buyed bought|thinked thought|teached taught|falled fell|swimmed swam|drawed drew|throwed threw|growed grew|knowed knew|maked made|taked took|gived gave|writed wrote|comed came|finded found|sleeped slept|feeled felt|keeped kept|leaved left|hided hid|bited bit|flied flew|drived drove|rided rode|shaked shook|breaked broke|choosed chose|freezed froze|sitted sat|standed stood|winned won|hurted hurt|fighted fought|holded held|blowed blew|drinked drank|speaked spoke|weared wore|stealed stole|telled told|getted got|putted put|cutted cut|hitted hit|shooted shot|meeted met|losed lost|digged dug|feeded fed|builded built|sended sent|spended spent|forgetted forgot|becomed became|beginned began|ringed rang|sinked sank|spinned spun|sticked stuck|waked woke|bringed brought|seed saw|singed sang|swinged swung|leaded led|readed read|hanged hung|teared tore|understanded understood|flyed flew|catchd caught`.split('|').map(p => p.split(' ')));
+/* short words that need an apostrophe */
+const APOS = Object.fromEntries(`dont don't|cant can't|wont won't|didnt didn't|isnt isn't|wasnt wasn't|couldnt couldn't|wouldnt wouldn't|shouldnt shouldn't|doesnt doesn't|arent aren't|hasnt hasn't|havent haven't|werent weren't|im I'm|ive I've|thats that's|whats what's|theres there's|youre you're|theyre they're|heres here's|wheres where's|whos who's|itll it'll|youll you'll|theyll they'll|weve we've|theyve they've|youve you've`.split('|').map(p => p.split(' ')));
+const VOWEL_SOUND = w => /^(hour|honest|honou?r|heir)/.test(w) || (/^[aeio]/.test(w) && !/^(one|once|eu|ewe)/.test(w)) || /^u(?!ni|s[eu]|r[aeiou]|tens|kul)/.test(w);
+const GRAMMAR = [
+ [/\b(we|they|you) was\b/gi, m => m.replace(/was$/i, 'were'), 'With "we", "they" and "you", use "were".'],
+ [/\b(he|she|it) (dont|don't)\b/gi, m => m.replace(/(dont|don't)$/i, "doesn't"), 'With "he", "she" and "it", use "doesn\'t".'],
+ [/\bI is\b/g, () => 'I am', 'With "I", use "am".'],
+ [/\b(we|they|you) is\b/gi, m => m.replace(/is$/i, 'are'), 'With "we", "they" and "you", use "are".'],
+ [/\b(he|she) are\b/gi, m => m.replace(/are$/i, 'is'), 'With "he" and "she", use "is".'],
+ [/\b(he|she) (have)\b/gi, m => m.replace(/have$/i, 'has'), 'With "he" and "she", use "has".'],
+ [/\b(could|would|should|must|might) of\b/gi, m => m.replace(/of$/i, 'have'), 'Say "could have", not "could of".'],
+ [/\btheir (is|are|was|were)\b/gi, m => m.replace(/^their/i, w => keepCase(w, 'there')), 'Use "there" in "there is" and "there was".'],
+ [/\btheir (going|coming|playing|running|laughing|eating|having|looking|trying|being|getting|making|walking|singing|dancing|jumping|hiding|sleeping)\b/gi, m => m.replace(/^their/i, w => keepCase(w, "they're")), '"They\'re" is short for "they are".'],
+ [/\bthere (house|home|dog|cat|mum|mom|dad|mother|father|friends?|toys?|bags?|car|teacher|ball|room|names?|parents|bikes?|school|class|pets?|books?)\b/gi, m => m.replace(/^there/i, w => keepCase(w, 'their')), '"Their" means it belongs to them.'],
+ [/\byour (going|coming|welcome|so|very|right|the best|my best)\b/gi, m => m.replace(/^your/i, w => keepCase(w, "you're")), '"You\'re" is short for "you are".'],
+ [/\bits (a|an|the|so|very|time|going|raining|not|my|me|okay|ok|fun|cold|hot|late|dark|sunny|easy|hard|true|really)\b/gi, m => m.replace(/^its/i, w => keepCase(w, "it's")), '"It\'s" is short for "it is".'],
+ [/\b(more|most) (better|best|bigger|biggest|faster|fastest|taller|smaller|happier|happiest)\b/gi, m => m.split(' ')[1], 'Don\'t use "more" with words like "better" or "bigger".']
+];
 function localIssues(text){
- const t = text.trim();
- if (!t || /[.!?…]["')\]]*$/.test(t)) return [];
- const last = (t.match(/(\S+)$/) || ['', ''])[1];
- return [{type:'punctuation', rule:'end', wrong:last, fix:last + '.', tip:'Every sentence ends with a full stop.'}];
+ const t = text.trim(), out = [];
+ const add = (type, wrong, fix, tip, rule, at) => {
+  if (!wrong || wrong === fix || out.some(o => o.wrong.toLowerCase() === wrong.toLowerCase())) return;
+  out.push({type, wrong, fix, tip, rule, at});
+ };
+ if (!t) return out;
+ // grammar first, so a word inside a grammar mistake isn't counted twice
+ const me = t.match(/^(me and) ([A-Za-z]+)/i);
+ if (me) add('grammar', me[0], `${cap1(me[2])} and I`, `Say "${cap1(me[2])} and I" at the start of a sentence.`);
+ for (const [re, fix, tip] of GRAMMAR) for (const m of t.matchAll(re)) add('grammar', m[0], fix(m[0]), tip);
+ const inGrammar = w => out.some(o => o.type === 'grammar' && new RegExp('\\b' + reEsc(w) + '\\b', 'i').test(o.wrong));
+ // capital letters: start of the line and of each new sentence, "I", and characters' names
+ const first = t.match(/^["'“‘(]*([a-z][a-z']*)/);
+ if (first && !/^(i|i'm|i'll|i've|i'd)$/.test(first[1]) && !me) add('capital', first[1], cap1(first[1]), 'A sentence starts with a capital letter.', null, first[0].length - first[1].length);
+ for (const m of t.matchAll(/[.!?]\s+["“']?([a-z][a-z']*)/g)) add('capital', m[1], cap1(m[1]), 'A new sentence starts with a capital letter.', null, m.index + m[0].length - m[1].length);
+ for (const m of t.matchAll(/\bi('m|'ll|'ve|'d)?(?![\w'])/g)) add('capital', m[0], 'I' + (m[1] || ''), 'The word "I" is always a capital letter.');
+ for (const c of S.chars) {
+  const nm = c.name; if (nm === nm.toLowerCase()) continue;
+  for (const m of t.matchAll(new RegExp('\\b' + reEsc(nm) + '\\b', 'gi'))) if (m[0] !== nm && m[0] === m[0].toLowerCase()) add('capital', m[0], nm, 'Names start with a capital letter.');
+ }
+ // the same word twice
+ for (const m of t.matchAll(/\b(\w+)\s+\1\b/gi)) if (!/^(had|that|very|so|ha|no|bye|knock)$/i.test(m[1])) add('grammar', m[0], m[1], 'The same word is written twice.');
+ // spelling, special past tenses, missing apostrophes
+ for (const m of t.matchAll(/[A-Za-z']+/g)) {
+  const w = m[0].replace(/^'+|'+$/g, ''), lw = w.toLowerCase();
+  if (!w || inGrammar(w)) continue;
+  if (MISSPELT[lw] && !S.chars.some(c => c.name.toLowerCase() === lw)) add('spelling', w, keepCase(w, MISSPELT[lw]), 'Check the spelling of this word.');
+  else if (PAST[lw]) add('grammar', w, keepCase(w, PAST[lw]), `This word has a special past form: "${PAST[lw]}".`);
+  else if (APOS[lw]) add('punctuation', w, APOS[lw].startsWith('I') ? APOS[lw] : keepCase(w, APOS[lw]), 'This short word needs an apostrophe (\').');
+ }
+ // a / an
+ for (const m of t.matchAll(/\b(a|an|A|An) ([a-zA-Z]+)/g)) {
+  const art = m[1], next = m[2].toLowerCase();
+  if (/^(lot|few|little|bit)$/.test(next)) continue;
+  if (art.toLowerCase() === 'a' && VOWEL_SOUND(next)) add('grammar', m[0], `${art === 'A' ? 'An' : 'an'} ${m[2]}`, 'Use "an" before a word that starts with a vowel sound (a, e, i, o, u).');
+  if (art.toLowerCase() === 'an' && !VOWEL_SOUND(next)) add('grammar', m[0], `${art === 'An' ? 'A' : 'a'} ${m[2]}`, 'Use "a" before a word that starts with a consonant sound.');
+ }
+ // full stop at the end (! and ? count too)
+ if (!/[.!?…]["'”’)\]]*$/.test(t)) {
+  const last = (t.match(/(\S+)$/) || ['', ''])[1];
+  add('stop', last, last + '.', 'Every sentence ends with a full stop.', 'end');
+ }
+ return out.slice(0, 6);
 }
+/* the AI's findings are kept with the text they were made for; a finding goes away once its words are gone */
 function issuesFor(l){
  if (!S.check || l.by === 'ai') return [];
- return localIssues(l.text);
+ const local = localIssues(l.text);
+ const ai = (S.check.ai && S.check.ai[l.n] && S.check.ai[l.n].issues) || [];
+ const skip = new Set(S.check.skip || []);
+ const extra = ai.filter(i => !skip.has(l.n + ':' + i.wrong) && wordRe(i.wrong).test(l.text)
+  && !local.some(o => o.wrong.toLowerCase() === i.wrong.toLowerCase() || o.wrong.toLowerCase().includes(i.wrong.toLowerCase()) || i.wrong.toLowerCase().includes(o.wrong.toLowerCase())));
+ return local.concat(extra).slice(0, 6);
 }
 const totalIssues = () => checkedLines().reduce((s, l) => s + issuesFor(l).length, 0);
+function checkPrompt(lines){
+ return `Check sentences written by children aged 8 to 12 in a story. Find real mistakes only:
+- spelling mistakes
+- grammar mistakes (wrong verb forms like "runned", "we was", "she dont"; mixed-up words like their/there/they're, its/it's, to/too, a/an)
+- missing capital letters (start of a sentence, the word "I", names of people and places)
+- missing apostrophes, or wrong punctuation inside the sentence
+Do NOT flag: a missing full stop at the very end of a sentence (that is checked separately); these character names: ${castList()}; made-up story words or names; British or American spellings (colour and color are both fine); anything that is only a style choice. Never rewrite a whole sentence: flag the smallest group of words that is wrong.
+
+Sentences:
+${lines.map(l => `${l.n}: ${l.text}`).join('\n')}
+
+For each mistake give:
+- "wrong": the exact word or words copied from the sentence, with the same capital letters
+- "fix": the corrected word or words
+- "type": "spelling", "grammar", "capital" or "punctuation"
+- "tip": one short, kind tip for a child, at most 14 words
+List only sentences that have mistakes. If there are none, reply {"lines": []}.
+
+Reply with JSON only: {"lines": [{"n": 3, "issues": [{"wrong": "tomorow", "fix": "tomorrow", "type": "spelling", "tip": "Tomorrow has two r's."}]}]}`;
+}
+/* keep only AI findings that make sense for that line */
+function cleanAI(issues, text){
+ const names = S.chars.map(c => c.name.toLowerCase()).concat(S.places.map(p => p.name.toLowerCase()));
+ const kinds = {spelling:1, grammar:1, capital:1, punctuation:1};
+ return (Array.isArray(issues) ? issues : []).map(i => {
+  if (!i || typeof i !== 'object') return null;
+  const wrong = String(i.wrong || '').trim(), fix = String(i.fix || '').trim();
+  const type = kinds[String(i.type).toLowerCase()] ? String(i.type).toLowerCase() : 'grammar';
+  if (!wrong || !fix || wrong === fix || wrong.length > 40 || fix.length > 60) return null;
+  if (!wordRe(wrong).test(text)) return null;
+  if (fix.toLowerCase() === wrong.toLowerCase() && type !== 'capital') return null;
+  if (type === 'capital' && fix.toLowerCase() !== wrong.toLowerCase()) return null;
+  if (names.includes(wrong.toLowerCase()) && type !== 'capital') return null;
+  if (fix.split(/\s+/).length > wrong.split(/\s+/).length + 3) return null;
+  if (fix.replace(/[.!?]+$/, '') === wrong.replace(/[.!?]+$/, '')) return null; // only a full stop: the rules handle that
+  const tip = String(i.tip || '').trim().slice(0, 120) || {spelling: 'Check the spelling of this word.', grammar: 'Read this part out loud. Does it sound right?', capital: 'This needs a capital letter.', punctuation: 'Check the punctuation here.'}[type];
+  return {type, wrong, fix, tip, ai: true};
+ }).filter(Boolean).slice(0, 4);
+}
+async function runCheck(quiet){
+ busy = true; updateUI();
+ $('wsvg').classList.add('busy');
+ say('Let me put on my reading glasses and check your spelling, capital letters and full stops…');
+ const prev = S.check;
+ S.check = {round: (prev ? prev.round : 0) + 1, ai: {}, skip: prev && prev.skip ? prev.skip : []};
+ const mine = checkedLines().filter(l => l.text.trim());
+ // lines checked before and not changed since keep their AI findings, so only new or changed lines are sent
+ const fresh = [];
+ for (const l of mine) {
+  const old = prev && prev.ai && prev.ai[l.n];
+  if (old && old.text === l.text) S.check.ai[l.n] = old; else fresh.push(l);
+ }
+ let usedAI = !fresh.length;
+ if (fresh.length) {
+  const v = await askJSON(checkPrompt(fresh), 'default', 'check');
+  if (v && Array.isArray(v.lines)) {
+   usedAI = true;
+   for (const l of fresh) S.check.ai[l.n] = {text: l.text, issues: []};
+   for (const x of v.lines) {
+    const l = fresh.find(m => m.n === Number(x && x.n));
+    if (l) S.check.ai[l.n] = {text: l.text, issues: cleanAI(x.issues, l.text)};
+   }
+  }
+ }
+ const left = totalIssues();
+ $('wsvg').classList.remove('busy');
+ busy = false; save(); renderStory();
+ if (quiet) return left;
+ const note = usedAI ? '' : ' (I checked with my old rule book today, so I might miss a few.)';
+ if (left) {
+  say(`I found ${left} little thing${left > 1 ? 's' : ''} to fix. Find the red wavy lines and fix them${S.reqCheck ? ', then press "Check again"' : ''}.${note}`);
+  const f = document.querySelector('.fix'); if (f) f.scrollIntoView({block: 'center', behavior: reduce ? 'auto' : 'smooth'});
+ } else say(`No mistakes found. Well done, kanna!${note}`);
+ return left;
+}
+
 function highlight(el, text, iss){
  const R = [];
  for (const i of iss) {
@@ -1243,7 +1585,9 @@ function fixBox(l, iss){
   const b = document.createElement('b'); b.textContent = TYPES[i.type] + ':'; li.append(b, ' ' + i.tip + (i.wrong ? ` Look at "${i.wrong}".` : ' '));
   const sb = document.createElement('button'); sb.className = 'small'; sb.textContent = 'Show answer';
   sb.onclick = () => { const a = document.createElement('span'); a.className = 'ans'; a.textContent = i.rule === 'end' ? ' Put a full stop (.) after the last word.' : ` It should be "${i.fix}".`; sb.replaceWith(a); };
-  li.append(' ', sb); ul.append(li);
+  li.append(' ', sb);
+  if (i.ai) { const ok = document.createElement('button'); ok.className = 'small'; ok.textContent = 'I think this is right'; ok.onclick = () => { S.check.skip = (S.check.skip || []).concat(l.n + ':' + i.wrong); save(); renderStory(); say('Okay, kanna! Paatti will let that one go.'); }; li.append(' ', ok); }
+  ul.append(li);
  }
  box.append(ul);
  if (canEdit(l)) {
@@ -1274,7 +1618,7 @@ const authors = () => S.mode === 'nana' ? `${S.nick.trim() ? cleanNick(S.nick) :
 function renderBoard(animate){
  const b = $('board');
  if (!S.board) {
-  b.innerHTML = '<div class="empty"><div class="ghost">Finish your story and press <br>"Make my comic". Press "Check my writing" first to check your full stops!</div><div class="ghost">Your characters will star in a colourful comic here, as kid superheroes!</div></div>';
+  b.innerHTML = '<div class="empty"><div class="ghost">Finish your story and press <br>"Make my comic". Press "Check my writing" first to check your spelling and full stops!</div><div class="ghost">Your characters will star in a colourful comic here, as kid superheroes!</div></div>';
   $('rbtns').hidden = true; closeWords(); return;
  }
  $('rbtns').hidden = false;
@@ -1346,22 +1690,6 @@ function cleanBoard(v){
   return out;
  });
 }
-async function runCheck(quiet){
- busy = true; updateUI();
- $('wsvg').classList.add('busy');
- say('Let me check that every sentence ends with a full stop…');
- await sleep(reduce ? 0 : 700);
- S.check = {round: (S.check ? S.check.round : 0) + 1, ai: {}};
- const left = totalIssues();
- $('wsvg').classList.remove('busy');
- busy = false; save(); renderStory();
- if (quiet) return left;
- if (left) {
-  say(`I found ${left} little thing${left > 1 ? 's' : ''} to fix. Find the red wavy lines and fix them${S.reqCheck ? ', then press "Check again"' : ''}.`);
-  const f = document.querySelector('.fix'); if (f) f.scrollIntoView({block: 'center', behavior: reduce ? 'auto' : 'smooth'});
- } else say('Every sentence ends with a full stop. Well done!');
- return left;
-}
 async function checkOnly(){ if (!busy && S.lines.length) await runCheck(); }
 async function finish(){
  if (busy || S.lines.length < 4) return;
@@ -1373,7 +1701,7 @@ async function finish(){
  $('board').innerHTML = '<div class="ghost">Paatti is drawing your comic…</div>';
  $('rbtns').hidden = true;
  if (matchMedia('(max-width:1150px)').matches) $('right').scrollIntoView({behavior: reduce ? 'auto' : 'smooth'});
- const v = await askJSON(boardPrompt(), 'default');
+ const v = await askJSON(boardPrompt(), 'default', 'board');
  S.board = cleanBoard(v) || cleanBoard(spareBoard());
  $('wsvg').classList.remove('busy');
  busy = false; save(); updateUI();
@@ -1492,7 +1820,7 @@ function closeWords(){ $('words').hidden = true; }
 async function makeWords(){
  const page = S.pages[S.active];
  page.words = 'loading'; openWords();
- const v = await askJSON(wordsPrompt(), 'quick');
+ const v = await askJSON(wordsPrompt(), 'quick', 'words');
  let w = cleanWords(v);
  if (!w.length) w = wordsLocal();
  page.words = w; save();
@@ -1546,7 +1874,7 @@ let sock = null, sockCode = '', retry = 0, retryTimer = 0, pingTimer = 0, roomSe
 let pending = null; // kept for the tab label; room codes never "ask"
 let justJoined = false;
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const cleanNick = v => String(v || '').replace(/[\u0000-\u001f​-‏U+202A-U+202E]/g, '').trim().slice(0, 16) || 'A friend';
+const cleanNick = v => String(v || '').replace(/[\u0000-\u001f​-‏‪-‮]/g, '').trim().slice(0, 16) || 'A friend';
 const L = () => S.pages.live;
 const liveGame = () => { const d = S.pages.live.duo; return d && d.kind === 'online' ? d : null; };
 const friendName = () => { const g = liveGame(); return (g && g.names && g.names[other(g.role)]) || 'Your friend'; };
@@ -1923,6 +2251,7 @@ $('reqCheck').addEventListener('change', () => { S.reqCheck = $('reqCheck').chec
 function applyFix(text, i){
  if (i.rule === 'end') return text.replace(/\s*$/, '.');
  if (!i.wrong || !i.fix) return text;
+ if (i.at != null && text.substr(i.at, i.wrong.length) === i.wrong) return text.slice(0, i.at) + i.fix + text.slice(i.at + i.wrong.length);
  const f = i.rule === 'end' ? '.' : i.fix.split(' or ')[0];
  return text.replace(wordRe(i.wrong, i.wrong === 'i' ? 'g' : ''), f);
 }
@@ -1942,7 +2271,7 @@ async function autoCorrect(){
  }
  save(); pushPresence(); renderStory();
  const left = totalIssues();
- say(fixed ? `Auto-correct added ${fixed} full stop${fixed > 1 ? 's' : ''}.${left ? ` ${left} still need a person to fix them.` : ''}` : 'Every sentence already ends with a full stop.');
+ say(fixed ? `Auto-correct fixed ${fixed} mistake${fixed > 1 ? 's' : ''}.${left ? ` ${left} still need a person to fix them.` : ''}` : 'No mistakes to fix.');
 }
 $('autoBtn').addEventListener('click', autoCorrect);
 $('replayBtn').addEventListener('click', () => renderBoard(true));
