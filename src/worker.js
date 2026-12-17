@@ -1,7 +1,9 @@
-// Story doodle diary on Cloudflare: live rooms joined with a room code.
+// Story doodle diary on Cloudflare: live rooms joined with a room code,
+// and Paatti's AI (Workers AI).
 //
 //   POST /api/rooms                 makes a new room, returns {code, token}
 //   GET  /api/rooms/<CODE>/ws       WebSocket into that room (two players at most)
+//   POST /api/paatti                runs one AI task: {task, prompt} -> {data}
 //   everything else                 the page in ./public (served by Cloudflare)
 //
 // Each room is one Durable Object, named by its code. It keeps the two
@@ -51,9 +53,89 @@ function cleanGame(g, seat) {
   };
 }
 
+// ---------- Paatti's AI (Workers AI) ----------
+// Change these to try other models from the Workers AI catalog.
+const MODEL_SMALL = "@cf/meta/llama-3.1-8b-instruct";          // quick jobs: Paatti's next line, word swaps
+const MODEL_BIG = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";  // careful jobs: the writing check, the comic
+const AI_TASKS = {
+  line:  { model: MODEL_SMALL, max_tokens: 200,  temperature: 0.9 },
+  words: { model: MODEL_SMALL, max_tokens: 700,  temperature: 0.5 },
+  board: { model: MODEL_BIG,   max_tokens: 1600, temperature: 0.7 },
+  check: { model: MODEL_BIG,   max_tokens: 1200, temperature: 0.1 },
+};
+const SYSTEM = "You help children aged 8 to 12 write stories. Everything you write must be kind, simple and safe for children. " +
+  "Reply with exactly one JSON object and nothing else: no explanation, no markdown, no code fences.";
+// words that must never reach a child; a reply containing one is thrown away and the page uses its backup
+const UNSAFE = /\b(kill(s|ed|ing)?|blood(y)?|dead|death|die[sd]?|murder\w*|gun(s)?|knife|knives|stab\w*|shoot\w*|weapon\w*|sex\w*|naked|drunk|beer|drugs?|suicide|hell|damn|stupid|idiot|shut up|hate)\b/i;
+
+// a few requests per visitor, so one person can't use up the day's free AI (best effort, per server)
+const hits = new Map();
+function tooMany(ip) {
+  const now = Date.now(), h = hits.get(ip);
+  if (!h || now - h.t > 10 * 60 * 1000) { hits.set(ip, { t: now, n: 1 }); return false; }
+  h.n++;
+  if (hits.size > 5000) hits.clear();
+  return h.n > 80;
+}
+
+function findJSON(text) {
+  if (text && typeof text === "object") return text;
+  const s = String(text || "");
+  const a = s.indexOf("{"), b = s.lastIndexOf("}");
+  if (a < 0 || b <= a) return null;
+  const body = s.slice(a, b + 1);
+  for (const t of [body, body.replace(/,\s*([}\]])/g, "$1")]) {
+    try { const v = JSON.parse(t); if (v && typeof v === "object" && !Array.isArray(v)) return v; } catch (e) {}
+  }
+  return null;
+}
+
+async function runAI(env, task, prompt) {
+  const cfg = AI_TASKS[task];
+  const models = cfg.model === MODEL_BIG ? [MODEL_BIG, MODEL_SMALL] : [cfg.model];
+  let lastError = null;
+  for (const model of models) {
+    try {
+      const out = await env.AI.run(model, {
+        messages: [{ role: "system", content: SYSTEM }, { role: "user", content: prompt }],
+        max_tokens: cfg.max_tokens,
+        temperature: cfg.temperature,
+      });
+      const data = findJSON(out && out.response !== undefined ? out.response : out);
+      if (data) return { data };
+    } catch (e) {
+      lastError = e;
+      // the day's free allowance is used up: no point trying another model
+      if (/4006|daily free|neurons|quota|limit/i.test(String(e && e.message))) return { tired: true };
+    }
+  }
+  return { error: lastError ? "ai failed" : "no json" };
+}
+
+async function paatti(request, env) {
+  if (request.method !== "POST") return json({ error: "use POST" }, 405);
+  if (!env.AI) return json({ error: "Workers AI is not connected" }, 503);
+  const ip = request.headers.get("CF-Connecting-IP") || "local";
+  if (tooMany(ip)) return json({ error: "tired" }, 429);
+  const raw = await request.text();
+  if (raw.length > 20000) return json({ error: "too big" }, 413);
+  let body;
+  try { body = JSON.parse(raw); } catch (e) { return json({ error: "bad json" }, 400); }
+  const task = String(body.task || "");
+  const prompt = String(body.prompt || "");
+  if (!AI_TASKS[task] || !prompt || prompt.length > 12000) return json({ error: "bad request" }, 400);
+  const r = await runAI(env, task, prompt);
+  if (r.tired) return json({ error: "tired" }, 429);
+  if (!r.data) return json({ error: r.error }, 502);
+  if (task !== "check" && UNSAFE.test(JSON.stringify(r.data))) return json({ error: "unsafe" }, 422);
+  return json({ data: r.data });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
+    if (url.pathname === "/api/paatti") return paatti(request, env);
 
     if (url.pathname === "/api/rooms") {
       if (request.method !== "POST") return json({ error: "use POST" }, 405);
