@@ -1,7 +1,7 @@
 # Cloudflare settings for Story doodle diary.
 # Cloudflare reads this file when it builds the project from GitHub.
 
-name = "story-doodle-diary"
+name = "story"
 main = "src/worker.js"
 compatibility_date = "2026-12-01"
 
