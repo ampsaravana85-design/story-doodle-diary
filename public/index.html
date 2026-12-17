@@ -1072,7 +1072,7 @@ Reply with JSON only: {"panels": [ ... ]}`;
 let aiTired = false;
 async function askJSON(prompt, tier, task){
  const ctl = new AbortController();
- const tm = setTimeout(() => ctl.abort(), task === 'line' || task === 'words' ? 15000 : 30000);
+ const tm = setTimeout(() => ctl.abort(), task === 'line' ? 25000 : task === 'words' ? 42000 : 50000);
  try {
   const r = await fetch('/api/paatti', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({task: task || 'line', prompt}), signal: ctl.signal});
   if (r.status === 429) { if (!aiTired) { aiTired = true; toast("Paatti's thinking cap needs a rest for today, so she is using her story notebook. Your stories still work!"); } return null; }
