@@ -55,8 +55,8 @@ function cleanGame(g, seat) {
 
 // ---------- Paatti's AI (Workers AI) ----------
 // Change these to try other models from the Workers AI catalog.
-const MODEL_SMALL = "@cf/meta/llama-3.1-8b-instruct";          // quick jobs: Paatti's next line, word swaps
-const MODEL_BIG = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";  // careful jobs: the writing check, the comic
+const MODEL_SMALL = "@cf/cloudflare/clef-2";          // quick jobs: Paatti's next line, word swaps
+const MODEL_BIG = "@cf/black-forest-labs/flux-2-klein-9b";  // careful jobs: the writing check, the comic
 const AI_TASKS = {
   line:  { model: MODEL_SMALL, max_tokens: 200,  temperature: 0.9 },
   words: { model: MODEL_SMALL, max_tokens: 700,  temperature: 0.5 },
